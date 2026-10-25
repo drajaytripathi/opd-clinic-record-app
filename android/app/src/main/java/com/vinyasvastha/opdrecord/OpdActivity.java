@@ -105,6 +105,7 @@ public class OpdActivity extends Activity {
         splash.setOrientation(LinearLayout.VERTICAL);
         splash.setGravity(Gravity.CENTER);
         splash.setBackgroundColor(Color.rgb(10, 37, 64)); // Dark Navy
+        splash.setFitsSystemWindows(true);
         splash.setPadding(dp(32), dp(32), dp(32), dp(32));
 
         ImageView iv = new ImageView(this);
@@ -211,8 +212,27 @@ public class OpdActivity extends Activity {
             }
         });
 
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(10, 37, 64));
+        root.setFitsSystemWindows(true);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                int top = insets.getSystemWindowInsetTop();
+                int bottom = insets.getSystemWindowInsetBottom();
+                v.setPadding(0, top, 0, bottom);
+                return insets.consumeSystemWindowInsets();
+            });
+        }
+
+        root.addView(web, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
         web.loadUrl("file:///android_asset/opd-app.html");
-        setContentView(web);
+        setContentView(root);
     }
 
     public void notifyLicenceState() {

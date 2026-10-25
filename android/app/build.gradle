@@ -14,8 +14,8 @@ android {
         applicationId 'com.vinyasvastha.opdrecord'
         minSdk 24
         targetSdk 35
-        versionCode 2
-        versionName '1.001'
+        versionCode 3
+        versionName '1.002'
     }
 
     flavorDimensions 'edition'
