@@ -258,6 +258,18 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
       </button>
     </div>
 
+    <!-- Storage Mode Indicator Bar -->
+    <div style="display:flex; justify-content:space-between; align-items:center; background:#E8EAF6; padding:10px 14px; border-radius:10px; margin-bottom:14px; border:1px solid #C5CAE9;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span style="font-size:1.3rem;" id="mode-icon">&#128194;</span>
+        <div>
+          <div style="font-size:0.86rem; font-weight:700; color:#1A237E;" id="mode-title">Mode A: Compact (Excel Only)</div>
+          <div style="font-size:0.74rem; color:#3949AB;" id="mode-desc">Temporary media wiped from RAM &bull; Zero phone bloat</div>
+        </div>
+      </div>
+      <button type="button" class="btn-sm btn-outline" style="border-color:#3949AB; color:#1A237E; background:white; font-weight:600; font-size:0.75rem; white-space:nowrap;" onclick="toggleStorageMode()">Switch Mode</button>
+    </div>
+
     <!-- Manual Entry Card -->
     <div class="card">
       <div class="card-header">
@@ -401,17 +413,20 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
         <h2>Google Drive Upload (Non-Destructive)</h2>
       </div>
       <p style="font-size:0.83rem; line-height:1.45; color:var(--text-muted); margin-bottom:12px;">
-        <b>Upload-Only Policy:</b> As new OPD data emerges, Excel sheets are uploaded directly into Google Drive. Deletions are never performed by the app on Drive (you can delete manually from Drive if desired).
+        <b>Upload-Only Policy:</b> As new OPD data emerges, Excel sheets and archives are uploaded directly into Google Drive. Deletions are never performed by the app on Drive (you can delete manually from Drive if desired).
       </p>
       <div style="display:flex; flex-direction:column; gap:8px;">
-        <button class="btn btn-primary" onclick="uploadToDrive('working')">
-          &#128228; Upload Daily Sheets to Drive (Working/)
+        <button class="btn btn-primary" onclick="uploadToDrive('daily')">
+          &#128228; Upload Daily Sheets (Working/*.xlsx)
         </button>
         <button class="btn btn-navy" onclick="uploadToDrive('monthly')">
-          &#128228; Upload Monthly Workbooks to Drive (Monthly_Data/)
+          &#128228; Upload Monthly Workbooks (Monthly_Data/*.xlsx)
+        </button>
+        <button class="btn btn-outline" style="border-color:#00897B; color:#00695C;" onclick="uploadToDrive('media')">
+          &#128247; Upload Prescription Photos &amp; Audio (Working/Prescriptions &amp; Audio)
         </button>
         <button class="btn btn-outline" onclick="uploadToDrive('all')">
-          &#9729; Upload All OPD Records to Drive
+          &#9729; Complete Cloud Backup (All Records &amp; Media)
         </button>
       </div>
     </div>
@@ -460,6 +475,37 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
       </div>
     </div>
 
+    <!-- Storage & Archive Mode Settings Card -->
+    <div class="card">
+      <div class="card-header">
+        <h2>Storage &amp; Archive Mode</h2>
+        <span id="settings-mode-badge" style="font-size:0.75rem; padding:3px 8px; border-radius:12px; background:#E8EAF6; color:#1A237E; font-weight:700;">Compact Mode</span>
+      </div>
+      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
+        Choose how patient media (photos and voice notes) are handled upon saving. Daily Excel sheets and Google Drive uploads are <b>always active</b> in both modes.
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; border-radius:8px; border:1px solid var(--border); cursor:pointer; background:#FAFAFA;" id="label-mode-compact">
+          <input type="radio" name="storage-mode-radio" value="compact" style="margin-top:3px;" onchange="setStorageMode('compact')">
+          <div>
+            <div style="font-weight:700; font-size:0.88rem; color:var(--navy);">Mode A: Compact Mode (Excel Only &amp; Purge Media)</div>
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+              Updates daily Excel sheet, immediately purges temporary photo/WAV from RAM. Maximum doctor privacy, zero phone storage bloat.
+            </div>
+          </div>
+        </label>
+        <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; border-radius:8px; border:1px solid var(--border); cursor:pointer; background:#FAFAFA;" id="label-mode-archive">
+          <input type="radio" name="storage-mode-radio" value="archive" style="margin-top:3px;" onchange="setStorageMode('archive')">
+          <div>
+            <div style="font-weight:700; font-size:0.88rem; color:var(--navy);">Mode B: Full Archive Mode (Excel + Formatted Media)</div>
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+              Updates daily Excel sheet <b>AND</b> archives media to <code>Documents/OPD_Records/Working/Prescriptions/</code> or <code>Audio/</code> named with standard format: <code>dd_mm_yyyy_name_age_address_diagnosis_mobile.ext</code>.
+            </div>
+          </div>
+        </label>
+      </div>
+    </div>
+
     <!-- About & NGO Info Card -->
     <div class="card">
       <div class="card-header">
@@ -479,43 +525,44 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
 <div id="ai-review-modal" class="modal-overlay">
   <div class="modal-card">
     <div class="card-header">
-      <h2>Verify AI Extracted Details</h2>
+      <h2 id="review-modal-title">Verify AI Extracted Details</h2>
       <button class="btn-sm btn-outline" onclick="closeAiModal()">&times;</button>
     </div>
-    <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+    <p id="review-modal-desc" style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
       Extracted by Clinical AI. Please verify or edit before adding to the register:
     </p>
 
     <div class="form-group">
-      <label>Date</label>
+      <label>Date (DD_MM_YYYY)</label>
       <input type="text" id="ai-field-date" class="form-control">
     </div>
     <div class="form-group">
-      <label>Patient Name</label>
-      <input type="text" id="ai-field-name" class="form-control">
+      <label>Patient Full Name</label>
+      <input type="text" id="ai-field-name" class="form-control" placeholder="Patient name">
     </div>
     <div class="form-row">
       <div class="form-group">
         <label>Age / Sex</label>
-        <input type="text" id="ai-field-age" class="form-control">
+        <input type="text" id="ai-field-age" class="form-control" placeholder="e.g. 45/M">
       </div>
       <div class="form-group">
         <label>Mobile Number</label>
-        <input type="text" id="ai-field-mobile" class="form-control">
+        <input type="text" id="ai-field-mobile" class="form-control" placeholder="Mobile">
       </div>
     </div>
     <div class="form-group">
-      <label>Diagnosis (&Delta;)</label>
-      <input type="text" id="ai-field-diagnosis" class="form-control">
+      <label>Provisional Diagnosis (&Delta;)</label>
+      <input type="text" id="ai-field-diagnosis" class="form-control" placeholder="&Delta; e.g. Acute Gastroenteritis">
     </div>
     <div class="form-group">
-      <label>Address</label>
-      <input type="text" id="ai-field-address" class="form-control">
+      <label>Address / Village / Town</label>
+      <input type="text" id="ai-field-address" class="form-control" placeholder="e.g. Civil Lines, Kanpur">
     </div>
 
-    <div style="display:flex; gap:10px; margin-top:14px;">
-      <button class="btn btn-primary" onclick="confirmAiExtraction()">&#10003; Confirm &amp; Save</button>
-      <button class="btn btn-outline" onclick="closeAiModal()">Cancel</button>
+    <div style="display:flex; gap:8px; margin-top:14px;">
+      <button class="btn btn-primary" style="flex:1.4;" onclick="confirmAiExtraction()">&#10003; Confirm &amp; Save</button>
+      <button class="btn btn-outline" style="flex:1;" onclick="populateManualFormAndClose()">Populate</button>
+      <button class="btn btn-outline" style="flex:0.8;" onclick="closeAiModal()">Cancel</button>
     </div>
   </div>
 </div>
@@ -529,12 +576,71 @@ var DB_NAME = 'OPDClinicDB';
 var DB_VERSION = 1;
 var STORE_NAME = 'patients';
 
+var currentStorageMode = localStorage.getItem('opd_storage_mode') || 'compact'; // 'compact' | 'archive'
+var currentCapturedMedia = null; // { type: 'photo'|'audio', ext: 'jpg'|'wav', base64: '...' }
+
 function getTodayStr() {
   var d = new Date();
   var day = String(d.getDate()).padStart(2, '0');
   var month = String(d.getMonth() + 1).padStart(2, '0');
   var year = d.getFullYear();
   return day + '_' + month + '_' + year;
+}
+
+function updateStorageModeUI() {
+  var isArchive = (currentStorageMode === 'archive');
+  var iconEl = document.getElementById('mode-icon');
+  var titleEl = document.getElementById('mode-title');
+  var descEl = document.getElementById('mode-desc');
+  var badgeEl = document.getElementById('settings-mode-badge');
+  var radioCompact = document.querySelector('input[name="storage-mode-radio"][value="compact"]');
+  var radioArchive = document.querySelector('input[name="storage-mode-radio"][value="archive"]');
+
+  if (radioCompact) radioCompact.checked = !isArchive;
+  if (radioArchive) radioArchive.checked = isArchive;
+
+  if (isArchive) {
+    if (iconEl) iconEl.innerHTML = '&#128248;';
+    if (titleEl) titleEl.innerText = 'Mode B: Full Archive (Excel + Media)';
+    if (descEl) descEl.innerText = 'Prescriptions & audio saved to Documents/OPD_Records/Working/';
+    if (badgeEl) { badgeEl.innerText = 'Full Archive'; badgeEl.style.background = '#E8F5E9'; badgeEl.style.color = '#2E7D32'; }
+  } else {
+    if (iconEl) iconEl.innerHTML = '&#128194;';
+    if (titleEl) titleEl.innerText = 'Mode A: Compact (Excel Only)';
+    if (descEl) descEl.innerText = 'Temporary media wiped from RAM \u2022 Zero phone bloat';
+    if (badgeEl) { badgeEl.innerText = 'Compact Mode'; badgeEl.style.background = '#E8EAF6'; badgeEl.style.color = '#1A237E'; }
+  }
+}
+
+function setStorageMode(mode) {
+  currentStorageMode = mode;
+  localStorage.setItem('opd_storage_mode', mode);
+  updateStorageModeUI();
+  showAlert('Storage Mode changed to: ' + (mode === 'archive' ? 'Full Archive (Excel + Media)' : 'Compact (Excel Only)'), 'success');
+}
+
+function toggleStorageMode() {
+  setStorageMode(currentStorageMode === 'archive' ? 'compact' : 'archive');
+}
+
+function sanitizeForFilename(str) {
+  if (!str) return 'na';
+  var s = String(str).replace(/[\u0394\u25B3]/g, '')
+                     .replace(/[^a-zA-Z0-9]/g, '_')
+                     .replace(/_+/g, '_')
+                     .replace(/^_|_$/g, '')
+                     .toLowerCase();
+  return s || 'na';
+}
+
+function formatMediaFilename(patient, ext) {
+  var d = (patient.date || getTodayStr()).replace(/[^0-9_]/g, '_');
+  var name = sanitizeForFilename(patient.name || 'unnamed');
+  var age = sanitizeForFilename(patient.age || 'na');
+  var addr = sanitizeForFilename(patient.address || 'na');
+  var dx = sanitizeForFilename(patient.diagnosis || 'na');
+  var mob = sanitizeForFilename(patient.mobile || 'na');
+  return d + '_' + name + '_' + age + '_' + addr + '_' + dx + '_' + mob + '.' + (ext || 'jpg');
 }
 
 function initDB() {
@@ -568,6 +674,9 @@ function initFormDefaults() {
 
   // Load saved AI settings
   loadAiSettings();
+
+  // Initialize Storage Mode UI
+  updateStorageModeUI();
 }
 
 function computeNextSNo(dateStr) {
@@ -624,12 +733,25 @@ function savePatientEntry(e) {
     timestamp: Date.now()
   };
 
+  // Archive media if in Full Archive Mode
+  if (currentStorageMode === 'archive' && currentCapturedMedia && currentCapturedMedia.base64) {
+    var ext = currentCapturedMedia.ext || (currentCapturedMedia.type === 'audio' ? 'wav' : 'jpg');
+    var subfolder = currentCapturedMedia.type === 'audio' ? 'Working/Audio' : 'Working/Prescriptions';
+    var fname = formatMediaFilename(entry, ext);
+    if (window.storageBridge && window.storageBridge.saveMediaFile) {
+      window.storageBridge.saveMediaFile(subfolder, fname, currentCapturedMedia.base64);
+    }
+  }
+
+  // Purge temporary media from RAM in both modes (Zero phone bloat!)
+  currentCapturedMedia = null;
+
   var tx = db.transaction([STORE_NAME], 'readwrite');
   var store = tx.objectStore(STORE_NAME);
   store.add(entry);
 
   tx.oncomplete = function() {
-    showAlert('Patient ' + entry.name + ' successfully saved!', 'success');
+    showAlert('Patient ' + entry.name + ' successfully saved' + (currentStorageMode === 'archive' ? ' & media archived!' : '!'), 'success');
     // Clear form fields
     document.getElementById('field-name').value = '';
     document.getElementById('field-age').value = '';
@@ -1031,6 +1153,7 @@ async function processAudioWithAI(audioBlob) {
     reader.readAsDataURL(audioBlob);
     reader.onloadend = async function() {
       var base64Audio = reader.result.split(',')[1];
+      currentCapturedMedia = { type: 'audio', ext: 'wav', base64: base64Audio };
       var key = localStorage.getItem('opd_ai_key');
       var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
 
@@ -1086,42 +1209,50 @@ async function processAudioWithAI(audioBlob) {
  * 8. In-Memory Prescription Paper Photo Capture & Delta OCR
  * ------------------------------------------------------------- */
 function handlePrescriptionPhoto(input) {
+  if (!input.files || !input.files[0]) return;
+  var file = input.files[0];
   var key = localStorage.getItem('opd_ai_key');
-  if (!key) {
-    if (confirm('Prescription scanning requires an API key. Would you like to enter one in Settings, or continue in manual mode?')) {
-      switchTab('settings');
-    }
-    input.value = '';
-    return;
-  }
 
-  if (input.files && input.files[0]) {
-    var file = input.files[0];
-    showAlert('Analyzing prescription paper for \u0394 diagnosis symbol...', 'warning');
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    // Compress in RAM canvas
+    var img = new Image();
+    img.onload = function() {
+      var canvas = document.createElement('canvas');
+      var maxDim = 1400;
+      var w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      canvas.width = w; canvas.height = h;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      var compressedBase64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
 
-    var reader = new FileReader();
-    reader.onload = function(e) {
-      // Compress in RAM canvas
-      var img = new Image();
-      img.onload = function() {
-        var canvas = document.createElement('canvas');
-        var maxDim = 1400;
-        var w = img.width, h = img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
-          else { w = Math.round((w * maxDim) / h); h = maxDim; }
-        }
-        canvas.width = w; canvas.height = h;
-        var ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        var compressedBase64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      currentCapturedMedia = { type: 'photo', ext: 'jpg', base64: compressedBase64 };
+
+      if (key) {
+        showAlert('Analyzing prescription paper for \u0394 diagnosis symbol...', 'warning');
         processPrescriptionImage(compressedBase64);
-      };
-      img.src = e.target.result;
+      } else {
+        if (currentStorageMode === 'archive') {
+          showManualArchiveModal({
+            title: 'Prescription Photo (Full Archive)',
+            desc: 'Quickly verify or enter patient details to archive this prescription image and add to register:'
+          });
+        } else {
+          currentCapturedMedia = null; // Purge immediately in compact mode
+          if (confirm('Prescription scanning requires an API key in Compact Mode. Would you like to enter a free Gemini key in Settings, or enter details manually?')) {
+            switchTab('settings');
+          }
+        }
+      }
     };
-    reader.readAsDataURL(file);
-    input.value = '';
-  }
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
 }
 
 async function processPrescriptionImage(base64Image) {
@@ -1180,22 +1311,96 @@ async function processPrescriptionImage(base64Image) {
  * 9. AI Review & Confirmation Modal Handlers
  * ------------------------------------------------------------- */
 function showAiReviewModal(data) {
+  document.getElementById('review-modal-title').innerText = 'Verify AI Extracted Details';
+  document.getElementById('review-modal-desc').innerText = 'Extracted by Clinical AI. Please verify or edit before adding to the register:';
   document.getElementById('ai-field-date').value = data.date || getTodayStr();
   document.getElementById('ai-field-name').value = data.name || '';
   document.getElementById('ai-field-age').value = data.age_sex || '';
   document.getElementById('ai-field-mobile').value = data.mobile_number || '';
-  document.getElementById('ai-field-diagnosis').value = data.diagnosis ? ('\u0394 ' + data.diagnosis.replace(/^\u0394\s*/, '')) : '\u0394 ';
+  document.getElementById('ai-field-diagnosis').value = data.diagnosis ? ('\u0394 ' + data.diagnosis.replace(/^[\u0394\u25B3]\s*/, '')) : '\u0394 ';
   document.getElementById('ai-field-address').value = data.address || '';
 
   document.getElementById('ai-review-modal').classList.add('active');
 }
 
+function showManualArchiveModal(opts) {
+  document.getElementById('review-modal-title').innerText = opts.title || 'Quick OPD Record Entry';
+  document.getElementById('review-modal-desc').innerText = opts.desc || 'Verify or enter patient details to archive photo and update register:';
+  document.getElementById('ai-field-date').value = getTodayStr();
+  document.getElementById('ai-field-name').value = '';
+  document.getElementById('ai-field-age').value = '';
+  document.getElementById('ai-field-mobile').value = '';
+  document.getElementById('ai-field-diagnosis').value = '\u0394 ';
+  document.getElementById('ai-field-address').value = '';
+
+  document.getElementById('ai-review-modal').classList.add('active');
+}
+
 function closeAiModal() {
+  currentCapturedMedia = null; // Always purge unconfirmed media from RAM
   document.getElementById('ai-review-modal').classList.remove('active');
 }
 
 function confirmAiExtraction() {
-  // Transfer to manual form
+  var pName = document.getElementById('ai-field-name').value.trim();
+  if (!pName) {
+    alert('Please enter patient name');
+    document.getElementById('ai-field-name').focus();
+    return;
+  }
+  var pDate = document.getElementById('ai-field-date').value.trim() || getTodayStr();
+  var pAge = document.getElementById('ai-field-age').value.trim();
+  var pMobile = document.getElementById('ai-field-mobile').value.trim();
+  var pDiag = document.getElementById('ai-field-diagnosis').value.trim();
+  var pAddr = document.getElementById('ai-field-address').value.trim();
+
+  // Compute next S.No
+  var tx = db.transaction([STORE_NAME], 'readonly');
+  var store = tx.objectStore(STORE_NAME);
+  var idx = store.index('date');
+  var req = idx.getAll(pDate);
+
+  req.onsuccess = function() {
+    var list = req.result || [];
+    var nextSno = list.length + 1;
+
+    var entry = {
+      sno: nextSno,
+      date: pDate,
+      name: pName,
+      age: pAge,
+      diagnosis: pDiag,
+      mobile: pMobile,
+      address: pAddr,
+      notes: '',
+      timestamp: Date.now()
+    };
+
+    // If Full Archive Mode, save media
+    if (currentStorageMode === 'archive' && currentCapturedMedia && currentCapturedMedia.base64) {
+      var ext = currentCapturedMedia.ext || (currentCapturedMedia.type === 'audio' ? 'wav' : 'jpg');
+      var subfolder = currentCapturedMedia.type === 'audio' ? 'Working/Audio' : 'Working/Prescriptions';
+      var fname = formatMediaFilename(entry, ext);
+      if (window.storageBridge && window.storageBridge.saveMediaFile) {
+        window.storageBridge.saveMediaFile(subfolder, fname, currentCapturedMedia.base64);
+      }
+    }
+
+    // Purge from RAM
+    currentCapturedMedia = null;
+
+    var writeTx = db.transaction([STORE_NAME], 'readwrite');
+    writeTx.objectStore(STORE_NAME).add(entry);
+    writeTx.oncomplete = function() {
+      showAlert('Patient ' + entry.name + ' saved to register' + (currentStorageMode === 'archive' ? ' & media archived!' : '!'), 'success');
+      document.getElementById('ai-review-modal').classList.remove('active');
+      computeNextSNo(pDate);
+      loadRegister();
+    };
+  };
+}
+
+function populateManualFormAndClose() {
   document.getElementById('field-date').value = document.getElementById('ai-field-date').value;
   document.getElementById('field-name').value = document.getElementById('ai-field-name').value;
   document.getElementById('field-age').value = document.getElementById('ai-field-age').value;
@@ -1203,9 +1408,9 @@ function confirmAiExtraction() {
   document.getElementById('field-diagnosis').value = document.getElementById('ai-field-diagnosis').value;
   document.getElementById('field-address').value = document.getElementById('ai-field-address').value;
 
-  closeAiModal();
+  document.getElementById('ai-review-modal').classList.remove('active');
   switchTab('entry');
-  showAlert('AI details populated into manual form. Review and tap Save.', 'success');
+  showAlert('Details populated into manual form. Review and tap Save.', 'success');
 }
 
 /* -------------------------------------------------------------
