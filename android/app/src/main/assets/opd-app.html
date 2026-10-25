@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>OPD Clinic Record</title>
+<script src="xlsx.full.min.js"></script>
+<style>
+:root {
+  --primary: #00897B;
+  --primary-dark: #00695C;
+  --primary-light: #E0F2F1;
+  --navy: #0A2540;
+  --navy-light: #1E3A5F;
+  --bg: #F4F6F9;
+  --card-bg: #FFFFFF;
+  --text-main: #2C3E50;
+  --text-muted: #607D8B;
+  --border: #CFD8DC;
+  --accent-red: #D32F2F;
+  --accent-green: #2E7D32;
+  --radius: 12px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body { background: var(--bg); color: var(--text-main); -webkit-tap-highlight-color: transparent; }
+
+/* Top Header Bar */
+header {
+  background: var(--navy);
+  color: white;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.header-title { display: flex; align-items: center; gap: 10px; }
+.header-title h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.2px; }
+.header-title span { font-size: 0.75rem; color: #80CBC4; font-weight: 500; display: block; }
+.trial-badge {
+  font-size: 0.72rem;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: rgba(0, 137, 123, 0.3);
+  border: 1px solid #80CBC4;
+  color: #E0F2F1;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trial-badge.warn { background: rgba(211, 47, 47, 0.3); border-color: #EF9A9A; color: #FFCDD2; }
+
+/* Navigation Tabs */
+nav {
+  display: flex;
+  background: white;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 56px;
+  z-index: 90;
+}
+.tab-btn {
+  flex: 1;
+  padding: 12px 6px;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  transition: all 0.2s ease;
+}
+.tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+/* Main Container */
+main { padding: 14px; max-width: 600px; margin: 0 auto; padding-bottom: 80px; }
+.tab-content { display: none; }
+.tab-content.active { display: block; animation: fadeIn 0.2s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Cards & Forms */
+.card {
+  background: var(--card-bg);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+}
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #ECEFF1;
+  padding-bottom: 8px;
+}
+.card-header h2 { font-size: 1rem; color: var(--navy); font-weight: 700; }
+
+.form-group { margin-bottom: 12px; }
+.form-group label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--navy-light); margin-bottom: 4px; }
+.form-control {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 0.92rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FAFAFA;
+  outline: none;
+  transition: border 0.2s;
+}
+.form-control:focus { border-color: var(--primary); background: #FFF; box-shadow: 0 0 0 2px var(--primary-light); }
+.form-row { display: flex; gap: 10px; }
+.form-row .form-group { flex: 1; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.btn-primary { background: var(--primary); color: white; }
+.btn-primary:active { background: var(--primary-dark); }
+.btn-navy { background: var(--navy); color: white; }
+.btn-outline { background: white; border: 1px solid var(--primary); color: var(--primary); }
+.btn-sm { padding: 6px 10px; font-size: 0.8rem; width: auto; }
+.btn-danger { background: var(--accent-red); color: white; }
+
+/* AI Mode Selection Buttons */
+.ai-trigger-row { display: flex; gap: 10px; margin-bottom: 14px; }
+.ai-trigger-btn {
+  flex: 1;
+  padding: 12px 10px;
+  background: white;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  color: var(--primary-dark);
+  font-weight: 600;
+  font-size: 0.88rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+}
+.ai-trigger-btn.recording { background: #FFEBEE; border-color: var(--accent-red); color: var(--accent-red); animation: pulse 1s infinite; }
+@keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+/* Notification Banner */
+.alert {
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 12px;
+  display: none;
+}
+.alert-warning { background: #FFF3E0; border: 1px solid #FFE0B2; color: #E65100; }
+.alert-success { background: #E8F5E9; border: 1px solid #C8E6C9; color: #2E7D32; }
+
+/* Patient Register List Table */
+.table-responsive { overflow-x: auto; margin-top: 10px; }
+table.opd-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+table.opd-table th, table.opd-table td { padding: 8px 10px; border-bottom: 1px solid #ECEFF1; text-align: left; }
+table.opd-table th { background: var(--navy); color: white; font-weight: 600; }
+table.opd-table tr:nth-child(even) { background: #F8F9FA; }
+.delta-tag { color: var(--primary-dark); font-weight: 700; }
+
+/* Modal */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.modal-overlay.active { display: flex; }
+.modal-card {
+  background: white;
+  border-radius: 14px;
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 18px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+}
+
+/* Delta Quick Insert Button */
+.delta-btn {
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-weight: bold;
+  font-size: 0.8rem;
+  cursor: pointer;
+  margin-left: 6px;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <div>
+      <h1>OPD Clinic Record</h1>
+      <span>NMC-Compliant Register &bull; Team Vinyasvastha</span>
+    </div>
+  </div>
+  <div id="trial-badge" class="trial-badge" onclick="showUnlockModal()">Licence: Unlocked</div>
+</header>
+
+<nav>
+  <button class="tab-btn active" onclick="switchTab('entry')">&#9998; Patient Entry</button>
+  <button class="tab-btn" onclick="switchTab('register')">&#128214; Today's Register</button>
+  <button class="tab-btn" onclick="switchTab('export')">&#128196; Excel & Drive</button>
+  <button class="tab-btn" onclick="switchTab('settings')">&#9881; Settings / BYOK</button>
+</nav>
+
+<main>
+  <!-- Global Alerts -->
+  <div id="alert-banner" class="alert alert-warning"></div>
+
+  <!-- TAB 1: PATIENT ENTRY -->
+  <section id="tab-entry" class="tab-content active">
+    <!-- Quick AI triggers row -->
+    <div class="ai-trigger-row">
+      <label class="ai-trigger-btn" style="margin:0;">
+        <span style="font-size:1.3rem;">&#128247;</span>
+        <span>Camera Capture</span>
+        <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none;" onchange="handlePrescriptionPhoto(this)">
+      </label>
+      <label class="ai-trigger-btn" style="margin:0;">
+        <span style="font-size:1.3rem;">&#128444;</span>
+        <span>Gallery Search</span>
+        <input type="file" id="gallery-input" accept="image/*" style="display:none;" onchange="handlePrescriptionPhoto(this)">
+      </label>
+      <button id="btn-mic" class="ai-trigger-btn" onclick="toggleVoiceDictation()">
+        <span style="font-size:1.3rem;">&#127908;</span>
+        <span id="mic-text">Voice Dictate</span>
+      </button>
+    </div>
+
+    <!-- Manual Entry Card -->
+    <div class="card">
+      <div class="card-header">
+        <h2>Manual Patient Data Entry</h2>
+        <span id="today-label" style="font-size:0.8rem; color:var(--text-muted);"></span>
+      </div>
+
+      <form id="patient-form" onsubmit="savePatientEntry(event)">
+        <div class="form-row">
+          <div class="form-group" style="flex:0.6;">
+            <label>S.No</label>
+            <input type="number" id="field-sno" class="form-control" required>
+          </div>
+          <div class="form-group" style="flex:1.4;">
+            <label>Date (DD_MM_YYYY)</label>
+            <input type="text" id="field-date" class="form-control" required placeholder="24_10_2026">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Patient Full Name</label>
+          <input type="text" id="field-name" class="form-control" required placeholder="e.g. Ramesh Sharma">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Age / Sex</label>
+            <input type="text" id="field-age" class="form-control" placeholder="e.g. 45/M or 28Y F">
+          </div>
+          <div class="form-group">
+            <label>Mobile Number</label>
+            <input type="tel" id="field-mobile" class="form-control" placeholder="10-digit Mobile">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>
+            Provisional Diagnosis (<span class="delta-tag">&Delta;</span>)
+            <button type="button" class="delta-btn" onclick="insertDeltaSymbol()">&Delta; Add</button>
+          </label>
+          <input type="text" id="field-diagnosis" class="form-control" required placeholder="&Delta; e.g. Acute Gastroenteritis, T2DM">
+        </div>
+
+        <div class="form-group">
+          <label>Address / Village / Town</label>
+          <input type="text" id="field-address" class="form-control" placeholder="e.g. Civil Lines, Kanpur">
+        </div>
+
+        <div class="form-group">
+          <label>Clinical Notes / Rx (Optional)</label>
+          <input type="text" id="field-notes" class="form-control" placeholder="e.g. ORS, Tab Paracetamol SOS">
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="margin-top:8px;">
+          &#10003; Save &amp; Add to Today's Register
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- TAB 2: TODAY'S REGISTER -->
+  <section id="tab-register" class="tab-content">
+    <div class="card">
+      <div class="card-header">
+        <h2>OPD Register — <span id="register-date-header"></span></h2>
+        <span id="patient-count-badge" style="font-size:0.8rem; font-weight:700; color:var(--primary);">0 Patients</span>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <input type="text" id="filter-date" class="form-control" placeholder="Filter by date (dd_mm_yyyy)" style="flex:1;">
+        <button class="btn btn-navy btn-sm" onclick="loadRegister()">Load</button>
+        <button class="btn btn-outline btn-sm" onclick="setTodayDate()">Today</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="opd-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Name</th>
+              <th>Age/Sex</th>
+              <th>Diagnosis (&Delta;)</th>
+              <th>Mobile</th>
+              <th>Address</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="opd-table-body">
+            <tr><td colspan="7" style="text-align:center; color:#90A4AE; padding:20px;">No patients recorded for this date yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: EXCEL & GDRIVE EXPORT -->
+  <section id="tab-export" class="tab-content">
+    <div class="card">
+      <div class="card-header">
+        <h2>Daily Excel Export (Working Folder)</h2>
+      </div>
+      <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+        Generates <code>dd_mm_yyyy.xlsx</code> for today and saves directly to phone folder <b>Documents/OPD_Records/Working/</b>.
+      </p>
+      <button class="btn btn-primary" onclick="exportDailyExcel()">
+        &#128196; Export Today's Daily Sheet (.xlsx)
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Monthly Multi-Tab Excel Workbook</h2>
+      </div>
+      <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+        Combines all days of the selected month into a single workbook where each day is on a separate tab (<code>01_10_2026</code>, <code>02_10_2026</code>) plus a consolidated Monthly Summary. Saved to <b>Documents/OPD_Records/Monthly_Data/</b>.
+      </p>
+      <div class="form-row" style="margin-bottom:12px;">
+        <div class="form-group">
+          <label>Select Month</label>
+          <select id="monthly-select-month" class="form-control">
+            <option value="01">January</option><option value="02">February</option>
+            <option value="03">March</option><option value="04">April</option>
+            <option value="05">May</option><option value="06">June</option>
+            <option value="07">July</option><option value="08">August</option>
+            <option value="09">September</option><option value="10" selected>October</option>
+            <option value="11">November</option><option value="12">December</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Select Year</label>
+          <input type="number" id="monthly-select-year" class="form-control" value="2026">
+        </div>
+      </div>
+      <button class="btn btn-navy" onclick="exportMonthlyWorkbook()">
+        &#128218; Compile &amp; Export Monthly Workbook (.xlsx)
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Google Drive Upload (Non-Destructive)</h2>
+      </div>
+      <p style="font-size:0.83rem; line-height:1.45; color:var(--text-muted); margin-bottom:12px;">
+        <b>Upload-Only Policy:</b> As new OPD data emerges, Excel sheets are uploaded directly into Google Drive. Deletions are never performed by the app on Drive (you can delete manually from Drive if desired).
+      </p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="btn btn-primary" onclick="uploadToDrive('working')">
+          &#128228; Upload Daily Sheets to Drive (Working/)
+        </button>
+        <button class="btn btn-navy" onclick="uploadToDrive('monthly')">
+          &#128228; Upload Monthly Workbooks to Drive (Monthly_Data/)
+        </button>
+        <button class="btn btn-outline" onclick="uploadToDrive('all')">
+          &#9729; Upload All OPD Records to Drive
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: SETTINGS / BYOK -->
+  <section id="tab-settings" class="tab-content">
+    <div class="card">
+      <div class="card-header">
+        <h2>AI Clinical Assistant Settings (BYOK)</h2>
+        <span id="ai-status-badge" style="font-size:0.75rem; padding:3px 8px; border-radius:12px; background:#ECEFF1; color:#546E7A; font-weight:700;">Manual Only</span>
+      </div>
+      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
+        The app operates 100% in manual mode without any key. Adding your free API key enables voice extraction &amp; prescription photo scanning.
+      </p>
+
+      <div class="form-group">
+        <label>AI Service Provider</label>
+        <select id="setting-provider" class="form-control" onchange="onProviderChange()">
+          <option value="gemini">Google Gemini (Recommended &bull; Generous Free Tier)</option>
+          <option value="openai">OpenAI (ChatGPT GPT-4o)</option>
+          <option value="openrouter">OpenRouter / Groq / DeepSeek</option>
+          <option value="custom">Custom Endpoint (Ollama / Local Server)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>API Key</label>
+        <input type="password" id="setting-apikey" class="form-control" placeholder="Paste your API key here">
+      </div>
+
+      <div class="form-group" id="custom-url-group" style="display:none;">
+        <label>Custom Base URL</label>
+        <input type="url" id="setting-baseurl" class="form-control" placeholder="https://api.openai.com/v1">
+      </div>
+
+      <div style="display:flex; gap:10px; margin-top:14px;">
+        <button class="btn btn-primary" onclick="saveAndTestApiKey()">&#9889; Verify &amp; Save Key</button>
+        <button class="btn btn-outline" onclick="clearApiKey()">Clear</button>
+      </div>
+
+      <div style="margin-top:14px; padding-top:10px; border-top:1px solid #ECEFF1;">
+        <a href="https://aistudio.google.com/app/apikey" target="_blank" style="font-size:0.82rem; color:var(--primary); text-decoration:none; font-weight:600;">
+          &#128279; Get Free Gemini API Key from Google AI Studio &rarr;
+        </a>
+      </div>
+    </div>
+
+    <!-- About & NGO Info Card -->
+    <div class="card">
+      <div class="card-header">
+        <h2>Team Vinyasvastha Foundation</h2>
+      </div>
+      <p style="font-size:0.85rem; line-height:1.45; color:var(--text-muted); margin-bottom:12px;">
+        OPD Clinic Record is developed under <b>Team Vinyasvastha Foundation</b>. A movement for a better shared future, providing legal assistive and medical practice tools compliant with Indian NMC guidelines.
+      </p>
+      <button class="btn btn-outline" onclick="openNgoHomepage()">
+        &#127760; Visit Official Website: vinyasvastha.github.io
+      </button>
+    </div>
+  </section>
+</main>
+
+<!-- AI Review & Confirmation Modal -->
+<div id="ai-review-modal" class="modal-overlay">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2>Verify AI Extracted Details</h2>
+      <button class="btn-sm btn-outline" onclick="closeAiModal()">&times;</button>
+    </div>
+    <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+      Extracted by Clinical AI. Please verify or edit before adding to the register:
+    </p>
+
+    <div class="form-group">
+      <label>Date</label>
+      <input type="text" id="ai-field-date" class="form-control">
+    </div>
+    <div class="form-group">
+      <label>Patient Name</label>
+      <input type="text" id="ai-field-name" class="form-control">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Age / Sex</label>
+        <input type="text" id="ai-field-age" class="form-control">
+      </div>
+      <div class="form-group">
+        <label>Mobile Number</label>
+        <input type="text" id="ai-field-mobile" class="form-control">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Diagnosis (&Delta;)</label>
+      <input type="text" id="ai-field-diagnosis" class="form-control">
+    </div>
+    <div class="form-group">
+      <label>Address</label>
+      <input type="text" id="ai-field-address" class="form-control">
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:14px;">
+      <button class="btn btn-primary" onclick="confirmAiExtraction()">&#10003; Confirm &amp; Save</button>
+      <button class="btn btn-outline" onclick="closeAiModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* -------------------------------------------------------------
+ * 1. Global State & IndexedDB Initialization
+ * ------------------------------------------------------------- */
+var db;
+var DB_NAME = 'OPDClinicDB';
+var DB_VERSION = 1;
+var STORE_NAME = 'patients';
+
+function getTodayStr() {
+  var d = new Date();
+  var day = String(d.getDate()).padStart(2, '0');
+  var month = String(d.getMonth() + 1).padStart(2, '0');
+  var year = d.getFullYear();
+  return day + '_' + month + '_' + year;
+}
+
+function initDB() {
+  var req = indexedDB.open(DB_NAME, DB_VERSION);
+  req.onupgradeneeded = function(e) {
+    db = e.target.result;
+    if (!db.objectStoreNames.contains(STORE_NAME)) {
+      var store = db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+      store.createIndex('date', 'date', { unique: false });
+    }
+  };
+  req.onsuccess = function(e) {
+    db = e.target.result;
+    initFormDefaults();
+    loadRegister();
+  };
+  req.onerror = function(e) {
+    console.error('IndexedDB error', e);
+  };
+}
+
+function initFormDefaults() {
+  var today = getTodayStr();
+  document.getElementById('field-date').value = today;
+  document.getElementById('filter-date').value = today;
+  document.getElementById('today-label').innerText = 'Today: ' + today.replace(/_/g, '/');
+  document.getElementById('register-date-header').innerText = today.replace(/_/g, '/');
+
+  // Compute next S.No
+  computeNextSNo(today);
+
+  // Load saved AI settings
+  loadAiSettings();
+}
+
+function computeNextSNo(dateStr) {
+  if (!db) return;
+  var tx = db.transaction([STORE_NAME], 'readonly');
+  var store = tx.objectStore(STORE_NAME);
+  var idx = store.index('date');
+  var req = idx.getAll(dateStr);
+  req.onsuccess = function() {
+    var list = req.result || [];
+    document.getElementById('field-sno').value = list.length + 1;
+  };
+}
+
+/* -------------------------------------------------------------
+ * 2. Tab Navigation
+ * ------------------------------------------------------------- */
+function switchTab(tabId) {
+  var tabs = document.querySelectorAll('.tab-content');
+  var btns = document.querySelectorAll('.tab-btn');
+  tabs.forEach(function(t) { t.classList.remove('active'); });
+  btns.forEach(function(b) { b.classList.remove('active'); });
+
+  document.getElementById('tab-' + tabId).classList.add('active');
+  var idx = ['entry', 'register', 'export', 'settings'].indexOf(tabId);
+  if (idx >= 0) btns[idx].classList.add('active');
+
+  if (tabId === 'register') loadRegister();
+}
+
+function insertDeltaSymbol() {
+  var diag = document.getElementById('field-diagnosis');
+  if (!diag.value.includes('\u0394')) {
+    diag.value = '\u0394 ' + diag.value;
+  }
+  diag.focus();
+}
+
+/* -------------------------------------------------------------
+ * 3. Manual Patient Save & Register
+ * ------------------------------------------------------------- */
+function savePatientEntry(e) {
+  e.preventDefault();
+  var dateVal = document.getElementById('field-date').value.trim() || getTodayStr();
+  var entry = {
+    sno: parseInt(document.getElementById('field-sno').value, 10) || 1,
+    date: dateVal,
+    name: document.getElementById('field-name').value.trim(),
+    age: document.getElementById('field-age').value.trim(),
+    diagnosis: document.getElementById('field-diagnosis').value.trim(),
+    mobile: document.getElementById('field-mobile').value.trim(),
+    address: document.getElementById('field-address').value.trim(),
+    notes: document.getElementById('field-notes').value.trim(),
+    timestamp: Date.now()
+  };
+
+  var tx = db.transaction([STORE_NAME], 'readwrite');
+  var store = tx.objectStore(STORE_NAME);
+  store.add(entry);
+
+  tx.oncomplete = function() {
+    showAlert('Patient ' + entry.name + ' successfully saved!', 'success');
+    // Clear form fields
+    document.getElementById('field-name').value = '';
+    document.getElementById('field-age').value = '';
+    document.getElementById('field-diagnosis').value = '';
+    document.getElementById('field-mobile').value = '';
+    document.getElementById('field-address').value = '';
+    document.getElementById('field-notes').value = '';
+    computeNextSNo(dateVal);
+    loadRegister();
+  };
+}
+
+function loadRegister() {
+  if (!db) return;
+  var filterDate = document.getElementById('filter-date').value.trim() || getTodayStr();
+  document.getElementById('register-date-header').innerText = filterDate.replace(/_/g, '/');
+
+  var tx = db.transaction([STORE_NAME], 'readonly');
+  var store = tx.objectStore(STORE_NAME);
+  var idx = store.index('date');
+  var req = idx.getAll(filterDate);
+
+  req.onsuccess = function() {
+    var list = req.result || [];
+    document.getElementById('patient-count-badge').innerText = list.length + ' Patient' + (list.length === 1 ? '' : 's');
+    var tbody = document.getElementById('opd-table-body');
+    if (list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#90A4AE; padding:20px;">No patients recorded for ' + esc(filterDate) + '.</td></tr>';
+      return;
+    }
+    var html = '';
+    list.sort(function(a,b){ return a.sno - b.sno; });
+    list.forEach(function(p) {
+      html += '<tr>'
+        + '<td><b>' + p.sno + '</b></td>'
+        + '<td><b>' + esc(p.name) + '</b></td>'
+        + '<td>' + esc(p.age || '-') + '</td>'
+        + '<td><span class="delta-tag">' + esc(p.diagnosis) + '</span></td>'
+        + '<td>' + esc(p.mobile || '-') + '</td>'
+        + '<td>' + esc(p.address || '-') + '</td>'
+        + '<td><button class="btn-sm btn-danger" onclick="deletePatient(' + p.id + ')">&times;</button></td>'
+        + '</tr>';
+    });
+    tbody.innerHTML = html;
+  };
+}
+
+function deletePatient(id) {
+  if (!confirm('Delete this record?')) return;
+  var tx = db.transaction([STORE_NAME], 'readwrite');
+  tx.objectStore(STORE_NAME).delete(id);
+  tx.oncomplete = function() {
+    loadRegister();
+    computeNextSNo(document.getElementById('field-date').value.trim());
+  };
+}
+
+function setTodayDate() {
+  var today = getTodayStr();
+  document.getElementById('filter-date').value = today;
+  loadRegister();
+}
+
+/* -------------------------------------------------------------
+ * 4. Excel Generation Engine (SheetJS)
+ * ------------------------------------------------------------- */
+function exportDailyExcel() {
+  if (!db) return;
+  var today = getTodayStr();
+  var tx = db.transaction([STORE_NAME], 'readonly');
+  var req = tx.objectStore(STORE_NAME).index('date').getAll(today);
+
+  req.onsuccess = function() {
+    var list = req.result || [];
+    if (list.length === 0) {
+      alert('No patient records found for today (' + today + ') to export.');
+      return;
+    }
+    list.sort(function(a,b){ return a.sno - b.sno; });
+
+    var rows = [
+      ["S.No", "Date", "Patient Name", "Age / Sex", "Diagnosis (\u0394)", "Mobile Number", "Address / Town", "Notes / Rx"]
+    ];
+
+    list.forEach(function(p) {
+      rows.push([
+        p.sno,
+        p.date.replace(/_/g, '/'),
+        p.name,
+        p.age || '',
+        p.diagnosis || '',
+        p.mobile || '',
+        p.address || '',
+        p.notes || ''
+      ]);
+    });
+
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{wch:6}, {wch:12}, {wch:22}, {wch:12}, {wch:28}, {wch:15}, {wch:20}, {wch:25}];
+
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, today);
+
+    var base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+    var filename = today + '.xlsx';
+
+    if (window.storageBridge && window.storageBridge.saveExcelFile) {
+      window.storageBridge.saveExcelFile('Working', filename, base64);
+    } else {
+      downloadFile(base64, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+  };
+}
+
+function exportMonthlyWorkbook() {
+  if (!db) return;
+  var selMonth = document.getElementById('monthly-select-month').value;
+  var selYear = document.getElementById('monthly-select-year').value;
+
+  var tx = db.transaction([STORE_NAME], 'readonly');
+  var req = tx.objectStore(STORE_NAME).getAll();
+
+  req.onsuccess = function() {
+    var all = req.result || [];
+    // Filter by Month & Year
+    var filtered = all.filter(function(p) {
+      var parts = p.date.split('_');
+      return parts.length === 3 && parts[1] === selMonth && parts[2] === selYear;
+    });
+
+    if (filtered.length === 0) {
+      alert('No patient records found for ' + selMonth + '/' + selYear + '.');
+      return;
+    }
+
+    var wb = XLSX.utils.book_new();
+
+    // Group by Date
+    var byDate = {};
+    filtered.forEach(function(p) {
+      if (!byDate[p.date]) byDate[p.date] = [];
+      byDate[p.date].push(p);
+    });
+
+    var headerRow = ["S.No", "Date", "Patient Name", "Age / Sex", "Diagnosis (\u0394)", "Mobile Number", "Address / Town", "Notes / Rx"];
+    var colWidths = [{wch:6}, {wch:12}, {wch:22}, {wch:12}, {wch:28}, {wch:15}, {wch:20}, {wch:25}];
+
+    // 1. Monthly Summary Master Sheet
+    var summaryRows = [headerRow.slice()];
+    var sortedAll = filtered.slice().sort(function(a,b){ return a.timestamp - b.timestamp; });
+    sortedAll.forEach(function(p, i) {
+      summaryRows.push([
+        i + 1,
+        p.date.replace(/_/g, '/'),
+        p.name,
+        p.age || '',
+        p.diagnosis || '',
+        p.mobile || '',
+        p.address || '',
+        p.notes || ''
+      ]);
+    });
+    var wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+    wsSummary['!cols'] = colWidths;
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Monthly Summary");
+
+    // 2. Daily Individual Tabs
+    var sortedDates = Object.keys(byDate).sort();
+    sortedDates.forEach(function(dStr) {
+      var dayPatients = byDate[dStr].sort(function(a,b){ return a.sno - b.sno; });
+      var dayRows = [headerRow.slice()];
+      dayPatients.forEach(function(p) {
+        dayRows.push([
+          p.sno,
+          p.date.replace(/_/g, '/'),
+          p.name,
+          p.age || '',
+          p.diagnosis || '',
+          p.mobile || '',
+          p.address || '',
+          p.notes || ''
+        ]);
+      });
+      var wsDay = XLSX.utils.aoa_to_sheet(dayRows);
+      wsDay['!cols'] = colWidths;
+      // Sheet names in Excel must be <= 31 chars
+      XLSX.utils.book_append_sheet(wb, wsDay, dStr);
+    });
+
+    var monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var monthLabel = monthNames[parseInt(selMonth, 10) - 1] + '_' + selYear;
+    var filename = monthLabel + '_OPD_Records.xlsx';
+    var base64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+
+    if (window.storageBridge && window.storageBridge.saveExcelFile) {
+      window.storageBridge.saveExcelFile('Monthly_Data', filename, base64);
+    } else {
+      downloadFile(base64, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+  };
+}
+
+function downloadFile(base64, filename, mime) {
+  var a = document.createElement('a');
+  a.href = 'data:' + mime + ';base64,' + base64;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showAlert('Downloaded: ' + filename, 'success');
+}
+
+/* -------------------------------------------------------------
+ * 5. Google Drive Upload Engine (Upload-Only, Non-Destructive)
+ * ------------------------------------------------------------- */
+function uploadToDrive(type) {
+  if (window.storageBridge && window.storageBridge.uploadToGoogleDrive) {
+    showAlert('Opening Google Drive: select destination folder to upload...', 'success');
+    window.storageBridge.uploadToGoogleDrive(type || 'all');
+  } else {
+    showAlert('Google Drive Upload: Direct app bridge active on Android. Opening Drive in web...', 'warning');
+    window.open('https://drive.google.com', '_blank');
+  }
+}
+
+/* -------------------------------------------------------------
+ * 6. Service-Agnostic BYOK AI Adapter & 1-Token Check
+ * ------------------------------------------------------------- */
+function loadAiSettings() {
+  var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
+  var key = localStorage.getItem('opd_ai_key') || '';
+  var base = localStorage.getItem('opd_ai_base') || '';
+
+  document.getElementById('setting-provider').value = prov;
+  document.getElementById('setting-apikey').value = key;
+  document.getElementById('setting-baseurl').value = base;
+  onProviderChange();
+
+  updateAiBadge(key ? true : false);
+}
+
+function onProviderChange() {
+  var prov = document.getElementById('setting-provider').value;
+  var customGroup = document.getElementById('custom-url-group');
+  customGroup.style.display = (prov === 'custom' || prov === 'openrouter') ? 'block' : 'none';
+}
+
+function updateAiBadge(active) {
+  var badge = document.getElementById('ai-status-badge');
+  if (active) {
+    badge.innerText = 'AI Active';
+    badge.style.background = '#E0F2F1';
+    badge.style.color = '#00695C';
+  } else {
+    badge.innerText = 'Manual Only';
+    badge.style.background = '#ECEFF1';
+    badge.style.color = '#546E7A';
+  }
+}
+
+async function saveAndTestApiKey() {
+  var prov = document.getElementById('setting-provider').value;
+  var key = document.getElementById('setting-apikey').value.trim();
+  var base = document.getElementById('setting-baseurl').value.trim();
+
+  if (!key) {
+    clearApiKey();
+    return;
+  }
+
+  showAlert('Testing 1-token health check...', 'warning');
+
+  try {
+    var ok = await performOneTokenPing(prov, key, base);
+    if (ok) {
+      localStorage.setItem('opd_ai_provider', prov);
+      localStorage.setItem('opd_ai_key', key);
+      localStorage.setItem('opd_ai_base', base);
+      updateAiBadge(true);
+      showAlert('API Key verified active! Voice & Prescription scanning ready.', 'success');
+    } else {
+      triggerFallbackAlert();
+    }
+  } catch (err) {
+    console.error('API Key test failed:', err);
+    triggerFallbackAlert();
+  }
+}
+
+function clearApiKey() {
+  localStorage.removeItem('opd_ai_key');
+  document.getElementById('setting-apikey').value = '';
+  updateAiBadge(false);
+  showAlert('API Key cleared. App operating smoothly in 100% manual mode.', 'warning');
+}
+
+function triggerFallbackAlert() {
+  updateAiBadge(false);
+  showAlert('Key is invalid or quota exhausted, pls enter a valid key with quota', 'warning');
+}
+
+async function performOneTokenPing(prov, key, base) {
+  if (prov === 'gemini') {
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
+    var body = {
+      contents: [{ parts: [{ text: "ping" }] }],
+      generationConfig: { maxOutputTokens: 1 }
+    };
+    var resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return resp.status === 200;
+  } else {
+    // OpenAI or compatible
+    var targetUrl = (base || 'https://api.openai.com/v1') + '/chat/completions';
+    var body = {
+      model: 'gpt-4o-mini',
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1
+    };
+    var resp = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + key
+      },
+      body: JSON.stringify(body)
+    });
+    return resp.status === 200;
+  }
+}
+
+/* -------------------------------------------------------------
+ * 7. In-Memory Voice Dictation & Audio Handling
+ * ------------------------------------------------------------- */
+var mediaRecorder = null;
+var audioChunks = [];
+var isRecording = false;
+
+function toggleVoiceDictation() {
+  var key = localStorage.getItem('opd_ai_key');
+  if (!key) {
+    if (confirm('Voice extraction requires an API key. Would you like to enter one in Settings, or continue in manual mode?')) {
+      switchTab('settings');
+    }
+    return;
+  }
+
+  if (isRecording) {
+    stopRecording();
+  } else {
+    startRecording();
+  }
+}
+
+async function startRecording() {
+  try {
+    var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = function(e) {
+      if (e.data.size > 0) audioChunks.push(e.data);
+    };
+
+    mediaRecorder.onstop = async function() {
+      var audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+      audioChunks = [];
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      processAudioWithAI(audioBlob);
+    };
+
+    mediaRecorder.start();
+    isRecording = true;
+    var btn = document.getElementById('btn-mic');
+    btn.classList.add('recording');
+    document.getElementById('mic-text').innerText = 'Stop & Process';
+  } catch (err) {
+    alert('Microphone access denied or unavailable: ' + err.message);
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && isRecording) {
+    mediaRecorder.stop();
+    isRecording = false;
+    var btn = document.getElementById('btn-mic');
+    btn.classList.remove('recording');
+    document.getElementById('mic-text').innerText = 'Processing...';
+  }
+}
+
+async function processAudioWithAI(audioBlob) {
+  showAlert('Extracting patient clinical encounter from audio...', 'warning');
+  try {
+    var reader = new FileReader();
+    reader.readAsDataURL(audioBlob);
+    reader.onloadend = async function() {
+      var base64Audio = reader.result.split(',')[1];
+      var key = localStorage.getItem('opd_ai_key');
+      var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
+
+      if (prov === 'gemini') {
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
+        var promptText = "You are an expert clinical OPD record assistant. Listen to this doctor-patient voice recording and extract: "
+          + "1. date (format DD_MM_YYYY, if not spoken use today: " + getTodayStr() + "), "
+          + "2. name (patient full name), "
+          + "3. age_sex (e.g. 45/M or 28Y F), "
+          + "4. diagnosis (look for provisional diagnosis), "
+          + "5. mobile_number (10 digits if present), "
+          + "6. address (village, town, or city). "
+          + "Respond strictly in JSON format with keys: date, name, age_sex, diagnosis, mobile_number, address.";
+
+        var body = {
+          contents: [{
+            parts: [
+              { text: promptText },
+              { inlineData: { mimeType: 'audio/wav', data: base64Audio } }
+            ]
+          }],
+          generationConfig: { responseMimeType: "application/json" }
+        };
+
+        var resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+
+        if (resp.status === 401 || resp.status === 429) {
+          triggerFallbackAlert();
+          return;
+        }
+
+        var data = await resp.json();
+        var jsonText = data.candidates[0].content.parts[0].text;
+        var parsed = JSON.parse(jsonText);
+        showAiReviewModal(parsed);
+      } else {
+        alert('Voice dictation is natively supported on Gemini Free Tier. Please select Gemini in Settings.');
+      }
+      document.getElementById('mic-text').innerText = 'Voice Dictation';
+    };
+  } catch (err) {
+    console.error('Audio processing failed', err);
+    triggerFallbackAlert();
+    document.getElementById('mic-text').innerText = 'Voice Dictation';
+  }
+}
+
+/* -------------------------------------------------------------
+ * 8. In-Memory Prescription Paper Photo Capture & Delta OCR
+ * ------------------------------------------------------------- */
+function handlePrescriptionPhoto(input) {
+  var key = localStorage.getItem('opd_ai_key');
+  if (!key) {
+    if (confirm('Prescription scanning requires an API key. Would you like to enter one in Settings, or continue in manual mode?')) {
+      switchTab('settings');
+    }
+    input.value = '';
+    return;
+  }
+
+  if (input.files && input.files[0]) {
+    var file = input.files[0];
+    showAlert('Analyzing prescription paper for \u0394 diagnosis symbol...', 'warning');
+
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      // Compress in RAM canvas
+      var img = new Image();
+      img.onload = function() {
+        var canvas = document.createElement('canvas');
+        var maxDim = 1400;
+        var w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+          else { w = Math.round((w * maxDim) / h); h = maxDim; }
+        }
+        canvas.width = w; canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        var compressedBase64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+        processPrescriptionImage(compressedBase64);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+    input.value = '';
+  }
+}
+
+async function processPrescriptionImage(base64Image) {
+  var key = localStorage.getItem('opd_ai_key');
+  var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
+
+  try {
+    if (prov === 'gemini') {
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
+      var promptText = "Extract OPD patient clinic record from this Indian doctor prescription pad. "
+        + "Look specifically for the provisional diagnosis denoted by the delta symbol (\u0394, \u0394:, or \u25B3) or 'Dx', 'Imp', 'Impression'. "
+        + "Extract fields: "
+        + "1. date (format DD_MM_YYYY, if missing use: " + getTodayStr() + "), "
+        + "2. name (patient name), "
+        + "3. age_sex (age & gender), "
+        + "4. diagnosis (extracted from \u0394 diagnosis line), "
+        + "5. mobile_number, "
+        + "6. address. "
+        + "Format strictly as JSON with keys: date, name, age_sex, diagnosis, mobile_number, address.";
+
+      var body = {
+        contents: [{
+          parts: [
+            { text: promptText },
+            { inlineData: { mimeType: 'image/jpeg', data: base64Image } }
+          ]
+        }],
+        generationConfig: { responseMimeType: "application/json" }
+      };
+
+      var resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      if (resp.status === 401 || resp.status === 429) {
+        triggerFallbackAlert();
+        return;
+      }
+
+      var data = await resp.json();
+      var jsonText = data.candidates[0].content.parts[0].text;
+      var parsed = JSON.parse(jsonText);
+      showAiReviewModal(parsed);
+    } else {
+      alert('Prescription vision extraction works best with Gemini Free Tier.');
+    }
+  } catch (err) {
+    console.error('Vision extraction error', err);
+    triggerFallbackAlert();
+  }
+}
+
+/* -------------------------------------------------------------
+ * 9. AI Review & Confirmation Modal Handlers
+ * ------------------------------------------------------------- */
+function showAiReviewModal(data) {
+  document.getElementById('ai-field-date').value = data.date || getTodayStr();
+  document.getElementById('ai-field-name').value = data.name || '';
+  document.getElementById('ai-field-age').value = data.age_sex || '';
+  document.getElementById('ai-field-mobile').value = data.mobile_number || '';
+  document.getElementById('ai-field-diagnosis').value = data.diagnosis ? ('\u0394 ' + data.diagnosis.replace(/^\u0394\s*/, '')) : '\u0394 ';
+  document.getElementById('ai-field-address').value = data.address || '';
+
+  document.getElementById('ai-review-modal').classList.add('active');
+}
+
+function closeAiModal() {
+  document.getElementById('ai-review-modal').classList.remove('active');
+}
+
+function confirmAiExtraction() {
+  // Transfer to manual form
+  document.getElementById('field-date').value = document.getElementById('ai-field-date').value;
+  document.getElementById('field-name').value = document.getElementById('ai-field-name').value;
+  document.getElementById('field-age').value = document.getElementById('ai-field-age').value;
+  document.getElementById('field-mobile').value = document.getElementById('ai-field-mobile').value;
+  document.getElementById('field-diagnosis').value = document.getElementById('ai-field-diagnosis').value;
+  document.getElementById('field-address').value = document.getElementById('ai-field-address').value;
+
+  closeAiModal();
+  switchTab('entry');
+  showAlert('AI details populated into manual form. Review and tap Save.', 'success');
+}
+
+/* -------------------------------------------------------------
+ * 10. Licence & Android Bridge Communication
+ * ------------------------------------------------------------- */
+window.onLicenceStateJson = function(jsonStr) {
+  try {
+    var data = JSON.parse(jsonStr);
+    var badge = document.getElementById('trial-badge');
+    if (!badge) return;
+
+    if (data.state === 'full_purchased') {
+      badge.innerText = 'Licence: Permanent';
+      badge.className = 'trial-badge';
+    } else if (data.state === 'full_trial') {
+      badge.innerText = data.daysLeft >= 0 ? ('Trial: ' + data.daysLeft + 'd left') : 'Trial Active';
+      badge.className = 'trial-badge';
+    } else if (data.state === 'read_only') {
+      badge.innerText = 'Trial Over (Unlock)';
+      badge.className = 'trial-badge warn';
+    }
+  } catch (e) {
+    console.error('Error handling licence state', e);
+  }
+};
+
+function showUnlockModal() {
+  if (window.opdLicence && window.opdLicence.openUnlock) {
+    window.opdLicence.openUnlock();
+  } else {
+    alert('Team Vinyasvastha Foundation\nTesting edition - all features permanently unlocked.');
+  }
+}
+
+function openNgoHomepage() {
+  var url = 'https://vinyasvastha.github.io';
+  if (window.storageBridge && window.storageBridge.openExternalUrl) {
+    window.storageBridge.openExternalUrl(url);
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+function showAlert(msg, type) {
+  var el = document.getElementById('alert-banner');
+  el.innerText = msg;
+  el.className = 'alert alert-' + (type || 'warning');
+  el.style.display = 'block';
+  setTimeout(function() {
+    el.style.display = 'none';
+  }, 5000);
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+window.addEventListener('DOMContentLoaded', initDB);
+</script>
+</body>
+</html>
