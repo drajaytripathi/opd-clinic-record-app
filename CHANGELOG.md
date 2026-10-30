@@ -35,7 +35,8 @@ Console, and replace it with a new key once.
 - Browser tests of the page under the new security policy: save, register, Excel export, photo loading,
   key migration, banner scrubbing, https-only check, Google request allowed, outside image blocked.
 - Offline tests: model fallback, quota messages, key only in header, Java log scrubbing.
-- Not yet done: install on the test phone (it disconnected).
+- On the test phone (installed over 1.009): `run-as` refused ("package not debuggable"), no page-inspection
+  socket, no key-like text in the phone log, saved patients kept, key migrated (Settings shows "AI Active").
 
 ### How to test
 1. Install `opd-clinic-record-1.010-test.apk` over 1.009 (data kept; the key moves automatically).
