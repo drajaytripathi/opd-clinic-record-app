@@ -1104,55 +1104,132 @@ function clearApiKey() {
   showAlert('API Key cleared. App operating smoothly in 100% manual mode.', 'warning');
 }
 
-function triggerFallbackAlert() {
-  updateAiBadge(false);
-  showAlert('Key is invalid or quota exhausted, pls enter a valid key with quota', 'warning');
-}
+/* Gemini models, tried in order. 'gemini-flash-latest' (now 3.8 Flash) is not used: on free
+ * keys it queued requests for minutes (even text-only ones) and then ran out of quota.
+ * In tests 3.6 Flash read a voice clip in ~4 s; the Flash-Lite alias (kept current by Google)
+ * took ~3 s and covers 3.6 being busy, over quota or retired.
+ * (The old 'gemini-1.5-flash' was retired by Google and returns 404.) */
+var GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-flash-lite-latest'];
 
-/* Gemini model alias that Google keeps pointed at the current Flash model.
- * (The old 'gemini-1.5-flash' name was retired by Google and now returns 404.) */
-var GEMINI_MODEL = 'gemini-flash-latest';
-
-function geminiUrl(key) {
-  return 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL
+function geminiUrl(model, key) {
+  return 'https://generativelanguage.googleapis.com/v1beta/models/' + model
     + ':generateContent?key=' + encodeURIComponent(key);
 }
 
+/* One POST to one model, really cancelled after timeoutMs (so it cannot hang or keep using
+ * quota). Resolves to { status, data } or { status: 0, failure: 'timeout'|'network', message }. */
+async function geminiRequest(model, key, body, timeoutMs) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function() { ctrl.abort(); }, timeoutMs);
+  try {
+    var resp = await fetch(geminiUrl(model, key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify(body)
+    });
+    var data = null;
+    try { data = await resp.json(); } catch (e) {}
+    return { status: resp.status, data: data };
+  } catch (e) {
+    return { status: 0, failure: e.name === 'AbortError' ? 'timeout' : 'network', message: e.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function geminiOk(r) { return r.status >= 200 && r.status < 300; }
+
+/* True when the key itself is the problem, so another model will not help. */
+function isKeyFailure(r) {
+  var msg = (r.data && r.data.error && r.data.error.message) || '';
+  return r.status === 401 || r.status === 403 || (r.status === 400 && /API key|API_KEY/i.test(msg));
+}
+
+/* Short, readable reason for a failed attempt (shown in the banner). */
+function describeGeminiFailure(r, timeoutMs) {
+  if (r.failure === 'timeout') return 'the AI did not answer within ' + Math.round(timeoutMs / 1000) + ' seconds';
+  if (r.failure === 'network') return 'could not reach the AI service (' + r.message + '). Check internet connection';
+  var msg = (r.data && r.data.error && (r.data.error.message || r.data.error.status)) || '';
+  if (r.status === 400 && /API key|API_KEY/i.test(msg)) return 'the key is not valid. Copy it again from Google AI Studio';
+  if (r.status === 401 || r.status === 403) return 'the key was refused (' + (msg || 'HTTP ' + r.status) + ')';
+  if (r.status === 429) return 'free quota used up for now. Try again later';
+  if (r.status === 404) return 'AI model not found (' + (msg || 'HTTP 404') + ')';
+  return msg || ('HTTP ' + r.status);
+}
+
+/* Tries each model in GEMINI_MODELS until one answers. A bad key stops at once; a timeout,
+ * quota limit, retired model or server error moves on to the next model. */
+async function geminiWithFallback(key, body, timeoutMs) {
+  var r = null;
+  for (var i = 0; i < GEMINI_MODELS.length; i++) {
+    r = await geminiRequest(GEMINI_MODELS[i], key, body, timeoutMs);
+    r.model = GEMINI_MODELS[i];
+    if (geminiOk(r)) {
+      console.log('Gemini answered using ' + r.model);
+      return r;
+    }
+    console.warn('Gemini ' + r.model + ' failed: ' + describeGeminiFailure(r, timeoutMs));
+    if (isKeyFailure(r)) break;
+  }
+  return r;
+}
+
+/* The exact answer shape requested from the AI for voice and prescription extraction. */
+var PATIENT_FIELDS_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    date: { type: 'STRING' },
+    name: { type: 'STRING' },
+    age_sex: { type: 'STRING' },
+    diagnosis: { type: 'STRING' },
+    mobile_number: { type: 'STRING' },
+    address: { type: 'STRING' }
+  },
+  required: ['date', 'name', 'age_sex', 'diagnosis', 'mobile_number', 'address']
+};
+
 /* Calls Gemini and returns the parsed JSON reply. Throws an Error with a readable
- * message; err.keyProblem is true when the key is invalid or out of quota. */
-async function callGeminiJson(key, parts) {
-  var resp = await fetch(geminiUrl(key), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: parts }],
-      generationConfig: { responseMimeType: 'application/json' }
-    })
-  });
-  var data = null;
-  try { data = await resp.json(); } catch (e) {}
-  if (!resp.ok) {
-    var apiMsg = (data && data.error && data.error.message) || ('HTTP ' + resp.status);
-    var err = new Error(apiMsg);
-    err.keyProblem = resp.status === 401 || resp.status === 403 || resp.status === 429
-      || /API key|API_KEY/i.test(apiMsg);
+ * message; err.keyProblem is true when the key is invalid or out of quota.
+ * timeoutMs applies to each model attempt. */
+async function callGeminiJson(key, parts, timeoutMs) {
+  timeoutMs = timeoutMs || 30000;
+  var r = await geminiWithFallback(key, {
+    contents: [{ parts: parts }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      // A fixed answer shape keeps the reply short and always parseable.
+      responseSchema: PATIENT_FIELDS_SCHEMA,
+      // Field extraction is a simple task: think briefly instead of the slower default.
+      thinkingConfig: { thinkingLevel: 'low' },
+      // Hard cap (includes thinking tokens) so a runaway answer cannot take minutes.
+      maxOutputTokens: 8192
+    }
+  }, timeoutMs);
+  if (!geminiOk(r)) {
+    var keyProblem = isKeyFailure(r) || r.status === 429;
+    var err = new Error(describeGeminiFailure(r, timeoutMs)
+      + (keyProblem ? '.' : '. Please try again, or enter details manually.'));
+    err.keyProblem = keyProblem;
     throw err;
   }
-  var text = data && data.candidates && data.candidates[0] && data.candidates[0].content
-    && data.candidates[0].content.parts && data.candidates[0].content.parts[0]
-    && data.candidates[0].content.parts[0].text;
-  if (!text) throw new Error('AI returned no readable answer. Please try again or enter details manually.');
+  var data = r.data;
+  var cand = data && data.candidates && data.candidates[0];
+  var text = ((cand && cand.content && cand.content.parts) || [])
+    .filter(function(p) { return p.text && !p.thought; })
+    .map(function(p) { return p.text; }).join('').trim();
+  if (!text) {
+    throw new Error('AI returned no readable answer' + (cand && cand.finishReason ? ' (' + cand.finishReason + ')' : '')
+      + '. Please try again or enter details manually.');
+  }
   var parsed = JSON.parse(text);
   return Array.isArray(parsed) ? (parsed[0] || {}) : parsed;
 }
 
 function reportAiError(err, what) {
   console.error(what + ' failed', err);
-  if (err && err.keyProblem) {
-    triggerFallbackAlert();
-  } else {
-    showAlert(what + ' failed: ' + (err && err.message ? err.message : err), 'warning');
-  }
+  if (err && err.keyProblem) updateAiBadge(false);
+  showAlert(what + ' failed: ' + (err && err.message ? err.message : err), 'warning');
 }
 
 /* Turns a failed API response into a short, readable reason for the banner. */
@@ -1174,14 +1251,13 @@ async function describeFailure(resp) {
 async function performOneTokenPing(prov, key, base) {
   var resp;
   if (prov === 'gemini') {
-    var body = {
-      contents: [{ parts: [{ text: "Reply with the single word OK." }] }]
-    };
-    resp = await fetch(geminiUrl(key), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
+    // Same models (and fallback) as the real features, so "verified" means they will work.
+    var r = await geminiWithFallback(key, {
+      contents: [{ parts: [{ text: 'Reply with the single word OK.' }] }],
+      generationConfig: { thinkingConfig: { thinkingLevel: 'low' } }
+    }, 20000);
+    if (geminiOk(r)) return { ok: true };
+    return { ok: false, reason: describeGeminiFailure(r, 20000) + '.' };
   } else {
     // OpenAI or compatible
     var targetUrl = (base || 'https://api.openai.com/v1') + '/chat/completions';
@@ -1249,6 +1325,7 @@ async function startRecording() {
     };
 
     mediaRecorder.onstop = function() {
+      console.log('Voice: recorder stopped, ' + audioChunks.length + ' chunk(s)');
       var recorded = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
       audioChunks = [];
       stream.getTracks().forEach(function(t){ t.stop(); });
@@ -1262,7 +1339,13 @@ async function startRecording() {
     document.getElementById('mic-text').innerText = 'Stop & Process';
   } catch (err) {
     resetMicButton();
-    alert('Microphone access denied or unavailable: ' + err.message);
+    console.error('Microphone error: ' + err.name + ' - ' + err.message);
+    var hint = (err.name === 'NotAllowedError')
+      ? 'Microphone permission is off. Enable it in Settings > Apps > OPD Clinic Record > Permissions.'
+      : (err.name === 'NotReadableError')
+        ? 'The microphone is busy (another app or a call may be using it). Close it and try again.'
+        : 'Microphone unavailable.';
+    alert(hint + '\n(' + err.name + ': ' + err.message + ')');
   }
 }
 
@@ -1317,10 +1400,20 @@ async function recordingToWavBase64(blob) {
   return btoa(binary);
 }
 
+/* Rejects with a clear message if a step takes longer than ms, so the UI never hangs. */
+function withTimeout(promise, ms, what) {
+  return new Promise(function(resolve, reject) {
+    var t = setTimeout(function() { reject(new Error(what + ' took too long (over ' + Math.round(ms / 1000) + 's)')); }, ms);
+    promise.then(function(v) { clearTimeout(t); resolve(v); }, function(e) { clearTimeout(t); reject(e); });
+  });
+}
+
 async function processAudioWithAI(recordedBlob) {
   showAlert('Extracting patient clinical encounter from audio...', 'warning');
   try {
-    var base64Audio = await recordingToWavBase64(recordedBlob);
+    console.log('Voice: recorded ' + recordedBlob.size + ' bytes (' + recordedBlob.type + ')');
+    var base64Audio = await withTimeout(recordingToWavBase64(recordedBlob), 20000, 'Audio conversion');
+    console.log('Voice: WAV ready, ' + base64Audio.length + ' base64 chars; sending to AI');
     currentCapturedMedia = { type: 'audio', ext: 'wav', base64: base64Audio };
     var key = localStorage.getItem('opd_ai_key');
 
@@ -1336,7 +1429,8 @@ async function processAudioWithAI(recordedBlob) {
     var parsed = await callGeminiJson(key, [
       { text: promptText },
       { inlineData: { mimeType: 'audio/wav', data: base64Audio } }
-    ]);
+    ], 30000);
+    console.log('Voice: AI reply received');
     showAiReviewModal(parsed);
   } catch (err) {
     reportAiError(err, 'Voice extraction');
@@ -1418,7 +1512,7 @@ async function processPrescriptionImage(base64Image) {
     var parsed = await callGeminiJson(key, [
       { text: promptText },
       { inlineData: { mimeType: 'image/jpeg', data: base64Image } }
-    ]);
+    ], 30000);
     showAiReviewModal(parsed);
   } catch (err) {
     reportAiError(err, 'Prescription scan');

@@ -44,6 +44,9 @@ public class OpdActivity extends Activity {
     private static final int REQ_PERMISSIONS = 2001;
     private static final int REQ_FILE_PICKER = 2002;
     private static final int REQ_CAMERA = 2003;
+    private static final int REQ_WEB_PERMISSION = 2004;
+
+    private PermissionRequest pendingWebPermission;
 
     // The UI is served from a real https origin (not file://) so that IndexedDB,
     // localStorage, getUserMedia and fetch() all behave like a normal secure web page.
@@ -137,6 +140,10 @@ public class OpdActivity extends Activity {
     }
 
     private void loadApp() {
+        // Allow Chrome/adb page inspection only in the test edition's debug build.
+        if (BuildConfig.DEBUG && "basic".equals(BuildConfig.FLAVOR)) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -207,7 +214,7 @@ public class OpdActivity extends Activity {
 
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> handleWebPermissionRequest(request));
             }
         });
 
@@ -320,6 +327,48 @@ public class OpdActivity extends Activity {
             }
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    /**
+     * The page asked for the mic/camera. Grant it if Android already allows it; otherwise ask the
+     * user now and grant (or deny) once they answer, instead of letting getUserMedia fail.
+     */
+    private void handleWebPermissionRequest(PermissionRequest request) {
+        java.util.List<String> needed = new java.util.ArrayList<>();
+        for (String res : request.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) needed.add(Manifest.permission.RECORD_AUDIO);
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) needed.add(Manifest.permission.CAMERA);
+        }
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            for (String p : needed) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+            }
+        }
+        if (missing.isEmpty()) {
+            request.grant(request.getResources());
+            return;
+        }
+        if (pendingWebPermission != null) pendingWebPermission.deny();
+        pendingWebPermission = request;
+        requestPermissions(missing.toArray(new String[0]), REQ_WEB_PERMISSION);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_WEB_PERMISSION || pendingWebPermission == null) return;
+        boolean allGranted = grantResults.length > 0;
+        for (int r : grantResults) {
+            if (r != PackageManager.PERMISSION_GRANTED) allGranted = false;
+        }
+        if (allGranted) {
+            pendingWebPermission.grant(pendingWebPermission.getResources());
+        } else {
+            pendingWebPermission.deny();
+            Toast.makeText(this, "Microphone/camera permission is off. Enable it in Settings > Apps > OPD Clinic Record > Permissions.", Toast.LENGTH_LONG).show();
+        }
+        pendingWebPermission = null;
     }
 
     private int dp(int v) {

@@ -1,5 +1,71 @@
 # Changelog — OPD Clinic Record
 
+## v1.008 — 2026-10-30 (versionCode 9)
+
+Fixes Voice Dictation (and prescription scanning) staying on "Processing..." for minutes.
+
+### Root cause (measured on the test phone)
+- The app used `gemini-flash-latest`, which Google now points at **Gemini 3.8 Flash**. With a free
+  key that model queued requests for minutes — a voice clip took **205 s**, and even a text-only
+  request got no answer within 45 s — and then returned **HTTP 429 (quota exceeded)**.
+- Gemini's actual work was tiny (about 230 tokens), and recording, WAV conversion (<0.1 s), phone
+  network and IPv6 path were all checked and fine.
+- Same 3-second clip on other models: **Gemini 3.6 Flash 3.6 s**, **Flash-Lite (3.5) 2.5 s**.
+
+### Fixed
+- AI features now use **`gemini-3.6-flash`**, and automatically fall back to
+  **`gemini-flash-lite-latest`** if 3.6 is slow, over quota, retired (404) or returns a server error.
+  An invalid key stops immediately with a clear message.
+- Every AI request is truly cancelled after 30 s per model (previously the screen gave up but the
+  request kept running and using quota).
+- Requests ask for a fixed answer shape (response schema), low thinking effort and a capped reply
+  length, so answers stay short and fast.
+- "Verify & Save Key" tests the same models (with the same fallback) as the real features.
+- Verified on the test phone: a real 10-second dictation was sent and extracted by
+  `gemini-3.6-flash` in **3.0 s** (previously 205 s), and the review popup filled in correctly.
+- Error banner now names the actual reason (quota used up / key not valid / no answer in time /
+  no internet) instead of always blaming the key.
+
+### Data-format notes
+- None. Records, settings, API key and Excel layout are unchanged.
+
+### How to test
+1. Install `opd-clinic-record-1.008-test.apk` over the previous version (data and key are kept).
+2. Voice Dictate → speak a made-up patient for 10–15 s → Stop & Process: the review popup should
+   appear within about 5–10 seconds.
+3. Camera Capture of a prescription: review popup within about 10 seconds.
+4. If Google's free quota is used up, the banner says so (instead of hanging).
+
+## v1.007 — 2026-10-30 (versionCode 8) — phone test build, released as part of v1.008
+
+### Added
+- Step-by-step "Voice:" log messages and time limits around audio conversion and the AI call, so a
+  stuck step shows an error instead of "Processing..." forever.
+- Test edition (`basic` debug build) only: WebView page inspection over USB (`chrome://inspect`),
+  used to diagnose the voice problem. The `ad` edition is unchanged.
+
+## v1.006 — 2026-10-30 (versionCode 7) — phone test build, released as part of v1.008
+
+### Fixed
+- **Voice Dictation: "Microphone access denied or unavailable" even though the mic permission was
+  allowed.** Android's WebView also needs the `MODIFY_AUDIO_SETTINGS` permission to record audio from a
+  web page; it was missing from the manifest. Added (it is granted automatically, no prompt).
+- If the microphone (or camera) permission is off when the page asks for it, the app now asks the user
+  right then and continues once allowed, instead of failing silently.
+
+### Changed
+- Microphone errors now say what went wrong (permission off / mic busy / unavailable) and show the
+  technical error name for support.
+
+### Data-format notes
+- None. Records, settings and Excel layout unchanged.
+
+### How to test
+1. Install `opd-clinic-record-1.006-test.apk` over 1.005 (data and API key are kept).
+2. Entry tab: tap Voice Dictation — button turns to "Stop & Process"; speak a short patient summary.
+3. Tap Stop — "Extracting..." then the review popup with filled fields.
+4. Turn the mic permission off in Android Settings, tap Voice Dictation — the app asks for it again.
+
 ## v1.005 — 2026-10-30 (versionCode 6)
 
 ### Fixed
