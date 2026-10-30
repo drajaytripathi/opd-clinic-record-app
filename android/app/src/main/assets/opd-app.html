@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<!-- Defence in depth: no outside scripts, frames, plugins or form posts; data only over https. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>OPD Clinic Record</title>
 <script src="xlsx.full.min.js"></script>
 <style>
@@ -169,6 +171,14 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; padding-bottom: 80px; }
 }
 .alert-warning { background: #FFF3E0; border: 1px solid #FFE0B2; color: #E65100; }
 .alert-success { background: #E8F5E9; border: 1px solid #C8E6C9; color: #2E7D32; }
+
+/* BYOK tip card */
+.tip-card { background: #FFFDE7; border-color: #FFE082; }
+.tip-card h3 { font-size: 0.85rem; color: var(--navy); margin: 10px 0 4px; }
+.tip-card ul { margin: 0 0 4px 18px; padding: 0; }
+.tip-card li { font-size: 0.8rem; color: var(--text-main); margin-bottom: 5px; line-height: 1.4; }
+.tip-card code { font-size: 0.75rem; background: #FFF8E1; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+.tip-card .tip-note { font-size: 0.74rem; color: var(--text-muted); margin-top: 6px; }
 
 /* Patient Register List Table */
 .table-responsive { overflow-x: auto; margin-top: 10px; }
@@ -455,7 +465,7 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
 
       <div class="form-group">
         <label>API Key</label>
-        <input type="password" id="setting-apikey" class="form-control" placeholder="Paste your API key here">
+        <input type="password" id="setting-apikey" class="form-control" placeholder="Paste your API key here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       </div>
 
       <div class="form-group" id="custom-url-group" style="display:none;">
@@ -473,6 +483,38 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
           &#128279; Get Free Gemini API Key from Google AI Studio &rarr;
         </a>
       </div>
+    </div>
+
+    <!-- Tip: which Google model works (measured on a real phone, Oct 2026) -->
+    <div class="card tip-card">
+      <div class="card-header">
+        <h2>&#128161; Tip: Which Google Gemini model works</h2>
+      </div>
+      <ul>
+        <li><b>&#10060; Does not work on free keys:</b> Gemini 3.8 Flash (<code>gemini-flash-latest</code>). It kept requests waiting for minutes (205 s for one voice note), then said &ldquo;quota exceeded&rdquo;.</li>
+        <li><b>&#9989; Used by this app:</b> Gemini 3.6 Flash (<code>gemini-3.6-flash</code>) &ndash; voice note in about 3 s, prescription photo in about 9 s.</li>
+        <li><b>&#128176; Cheapest model that works:</b> Gemini Flash-Lite (<code>gemini-flash-lite-latest</code>, now 3.5 Flash-Lite) &ndash; voice note in about 3 s. The app switches to it automatically if 3.6 Flash is busy or its free quota is used up.</li>
+      </ul>
+      <h3>Free limits (approximate)</h3>
+      <ul>
+        <li>3.6 Flash: about 5 requests per minute and 20 per day.</li>
+        <li>Flash-Lite: about 10 requests per minute and 500 per day.</li>
+        <li>One voice note or one photo = 1 request. Limits are per Google project (all keys from one project share them).</li>
+        <li>Daily limits reset at midnight US Pacific time &ndash; about 12:30 pm IST (1:30 pm IST in winter).</li>
+      </ul>
+      <h3>With billing on (paid)</h3>
+      <ul>
+        <li>Flash-Lite: $0.30 per million input tokens, $2.50 per million output &ndash; well under &#8377;0.10 per voice note or photo.</li>
+        <li>3.6 Flash: $0.75 / $3.75 per million (doubles from 1 Jan 2027) &ndash; about &#8377;0.10&ndash;0.20 per voice note or photo.</li>
+      </ul>
+      <h3>Protect your key</h3>
+      <ul>
+        <li>This app keeps your key only on this phone (not in backups) and sends it only to Google over a secure (https) connection.</li>
+        <li>In Google AI Studio / Cloud Console, restrict the key to the &ldquo;Generative Language API&rdquo; only, and never share it. If you think it was exposed, delete it and create a new one.</li>
+      </ul>
+      <p class="tip-note">Google changes these limits often. Your key's exact limits:
+        <a href="https://aistudio.google.com/rate-limit?timeRange=last-28-days" target="_blank" style="color:var(--primary); font-weight:600;">AI Studio &rarr; Rate limits</a>.
+        If a limit is reached, the app shows the exact number Google reports.</p>
     </div>
 
     <!-- Storage & Archive Mode Settings Card -->
@@ -851,13 +893,13 @@ function loadRegister() {
     list.sort(function(a,b){ return a.sno - b.sno; });
     list.forEach(function(p) {
       html += '<tr>'
-        + '<td><b>' + p.sno + '</b></td>'
+        + '<td><b>' + (Number(p.sno) || '') + '</b></td>'
         + '<td><b>' + esc(p.name) + '</b></td>'
         + '<td>' + esc(p.age || '-') + '</td>'
         + '<td><span class="delta-tag">' + esc(p.diagnosis) + '</span></td>'
         + '<td>' + esc(p.mobile || '-') + '</td>'
         + '<td>' + esc(p.address || '-') + '</td>'
-        + '<td><button class="btn-sm btn-danger" onclick="deletePatient(' + p.id + ')">&times;</button></td>'
+        + '<td><button class="btn-sm btn-danger" onclick="deletePatient(' + Number(p.id) + ')">&times;</button></td>'
         + '</tr>';
     });
     tbody.innerHTML = html;
@@ -1033,9 +1075,52 @@ function uploadToDrive(type) {
 /* -------------------------------------------------------------
  * 6. Service-Agnostic BYOK AI Adapter & 1-Token Check
  * ------------------------------------------------------------- */
+/* The API key lives in the app's private native storage (window.keyStore), which is excluded
+ * from cloud and device-transfer backups. Plain browser storage is only a fallback for testing
+ * the page outside the app. */
+function getAiKey() {
+  try {
+    if (window.keyStore) return window.keyStore.getApiKey() || '';
+  } catch (e) {}
+  return localStorage.getItem('opd_ai_key') || '';
+}
+
+function setAiKey(key) {
+  if (window.keyStore) {
+    window.keyStore.setApiKey(key);
+    localStorage.removeItem('opd_ai_key');
+  } else {
+    localStorage.setItem('opd_ai_key', key);
+  }
+}
+
+function clearAiKey() {
+  if (window.keyStore) window.keyStore.clearApiKey();
+  localStorage.removeItem('opd_ai_key');
+}
+
+/* Moves a key saved by an older version out of browser storage (which is backed up). */
+function migrateKeyToSecureStore() {
+  var old = localStorage.getItem('opd_ai_key');
+  if (!old || !window.keyStore) return;
+  if (!window.keyStore.getApiKey()) window.keyStore.setApiKey(old);
+  if (window.keyStore.getApiKey()) localStorage.removeItem('opd_ai_key');
+}
+
+/* Removes anything that looks like an API key (including masked echoes such as
+ * "sk-proj-****abcd" in provider error messages) before text is shown or logged. */
+function scrubSecrets(s) {
+  return String(s == null ? '' : s)
+    .replace(/AIza[0-9A-Za-z_\-]{20,}/g, 'AIza...')
+    .replace(/\bsk-[A-Za-z0-9*_\-]{4,}/g, 'sk-...')
+    .replace(/([?&]key=)[^&\s'"]+/gi, '$1...')
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-]{8,}/gi, '$1...');
+}
+
 function loadAiSettings() {
+  migrateKeyToSecureStore();
   var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
-  var key = localStorage.getItem('opd_ai_key') || '';
+  var key = getAiKey();
   var base = localStorage.getItem('opd_ai_base') || '';
 
   document.getElementById('setting-provider').value = prov;
@@ -1081,7 +1166,7 @@ async function saveAndTestApiKey() {
     var result = await performOneTokenPing(prov, key, base);
     if (result.ok) {
       localStorage.setItem('opd_ai_provider', prov);
-      localStorage.setItem('opd_ai_key', key);
+      setAiKey(key);
       localStorage.setItem('opd_ai_base', base);
       updateAiBadge(true);
       showAlert('API Key verified active! Voice & Prescription scanning ready.', 'success');
@@ -1098,7 +1183,7 @@ async function saveAndTestApiKey() {
 }
 
 function clearApiKey() {
-  localStorage.removeItem('opd_ai_key');
+  clearAiKey();
   document.getElementById('setting-apikey').value = '';
   updateAiBadge(false);
   showAlert('API Key cleared. App operating smoothly in 100% manual mode.', 'warning');
@@ -1111,9 +1196,10 @@ function clearApiKey() {
  * (The old 'gemini-1.5-flash' was retired by Google and returns 404.) */
 var GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-flash-lite-latest'];
 
-function geminiUrl(model, key) {
-  return 'https://generativelanguage.googleapis.com/v1beta/models/' + model
-    + ':generateContent?key=' + encodeURIComponent(key);
+/* The API key is sent in the x-goog-api-key header, never in the URL, so it cannot appear in
+ * web addresses, error messages or phone logs. */
+function geminiUrl(model) {
+  return 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
 }
 
 /* One POST to one model, really cancelled after timeoutMs (so it cannot hang or keep using
@@ -1122,9 +1208,9 @@ async function geminiRequest(model, key, body, timeoutMs) {
   var ctrl = new AbortController();
   var timer = setTimeout(function() { ctrl.abort(); }, timeoutMs);
   try {
-    var resp = await fetch(geminiUrl(model, key), {
+    var resp = await fetch(geminiUrl(model), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       signal: ctrl.signal,
       body: JSON.stringify(body)
     });
@@ -1146,14 +1232,38 @@ function isKeyFailure(r) {
   return r.status === 401 || r.status === 403 || (r.status === 400 && /API key|API_KEY/i.test(msg));
 }
 
+/* For a 429 reply, the exact free limit Google reports for this key's project,
+ * e.g. "limit 20 per day for gemini-3.6-flash". Empty if Google did not say. */
+function quotaLimitText(r) {
+  var details = (r.data && r.data.error && r.data.error.details) || [];
+  var limit = '', retry = '', perDay = false;
+  details.forEach(function(d) {
+    var v = d.violations && d.violations[0];
+    if (v && v.quotaValue && !limit) {
+      var id = (v.quotaId || '') + ' ' + (v.quotaMetric || '');
+      perDay = /PerDay/i.test(id);
+      var per = perDay ? ' per day' : /PerMinute/i.test(id) ? ' per minute' : '';
+      var model = v.quotaDimensions && v.quotaDimensions.model ? ' for ' + v.quotaDimensions.model : '';
+      limit = 'limit ' + v.quotaValue + (/token/i.test(id) ? ' tokens' : ' requests') + per + model;
+    }
+    if (d.retryDelay && !retry) retry = d.retryDelay;
+  });
+  if (!limit) return '';
+  return limit + (retry && !perDay ? '; try again in ' + retry : '');
+}
+
 /* Short, readable reason for a failed attempt (shown in the banner). */
 function describeGeminiFailure(r, timeoutMs) {
   if (r.failure === 'timeout') return 'the AI did not answer within ' + Math.round(timeoutMs / 1000) + ' seconds';
   if (r.failure === 'network') return 'could not reach the AI service (' + r.message + '). Check internet connection';
-  var msg = (r.data && r.data.error && (r.data.error.message || r.data.error.status)) || '';
+  var msg = scrubSecrets((r.data && r.data.error && (r.data.error.message || r.data.error.status)) || '');
   if (r.status === 400 && /API key|API_KEY/i.test(msg)) return 'the key is not valid. Copy it again from Google AI Studio';
   if (r.status === 401 || r.status === 403) return 'the key was refused (' + (msg || 'HTTP ' + r.status) + ')';
-  if (r.status === 429) return 'free quota used up for now. Try again later';
+  if (r.status === 429) {
+    var q = quotaLimitText(r);
+    return 'free quota used up' + (q ? ' (' + q + ')' : '')
+      + '. Daily limits reset at midnight US Pacific time (about 12:30 pm IST, 1:30 pm IST in winter)';
+  }
   if (r.status === 404) return 'AI model not found (' + (msg || 'HTTP 404') + ')';
   return msg || ('HTTP ' + r.status);
 }
@@ -1237,10 +1347,11 @@ async function describeFailure(resp) {
   var msg = '';
   try {
     var data = await resp.json();
-    msg = (data && data.error && (data.error.message || data.error.status)) || '';
+    msg = scrubSecrets((data && data.error && (data.error.message || data.error.status)) || '');
   } catch (e) {}
   if (resp.status === 400 && /API key|API_KEY/i.test(msg)) return 'the key is not valid. Copy it again from Google AI Studio.';
-  if (resp.status === 401 || resp.status === 403) return 'the key was refused (' + (msg || 'HTTP ' + resp.status) + ').';
+  // Providers may echo part of the key in this message, so it is not shown.
+  if (resp.status === 401 || resp.status === 403) return 'the key was refused (HTTP ' + resp.status + ').';
   if (resp.status === 429) return 'free quota used up for now. Try again later.';
   if (resp.status === 404) return 'AI model not found (' + (msg || 'HTTP 404') + ').';
   return msg || ('HTTP ' + resp.status);
@@ -1261,6 +1372,9 @@ async function performOneTokenPing(prov, key, base) {
   } else {
     // OpenAI or compatible
     var targetUrl = (base || 'https://api.openai.com/v1') + '/chat/completions';
+    if (!/^https:\/\//i.test(targetUrl)) {
+      return { ok: false, reason: 'for safety the key is only sent to https:// addresses. Please use an https address.' };
+    }
     var body = {
       model: 'gpt-4o-mini',
       messages: [{ role: 'user', content: 'ping' }],
@@ -1293,7 +1407,7 @@ function resetMicButton() {
 }
 
 function toggleVoiceDictation() {
-  var key = localStorage.getItem('opd_ai_key');
+  var key = getAiKey();
   if (!key) {
     if (confirm('Voice extraction requires an API key. Would you like to enter one in Settings, or continue in manual mode?')) {
       switchTab('settings');
@@ -1415,7 +1529,7 @@ async function processAudioWithAI(recordedBlob) {
     var base64Audio = await withTimeout(recordingToWavBase64(recordedBlob), 20000, 'Audio conversion');
     console.log('Voice: WAV ready, ' + base64Audio.length + ' base64 chars; sending to AI');
     currentCapturedMedia = { type: 'audio', ext: 'wav', base64: base64Audio };
-    var key = localStorage.getItem('opd_ai_key');
+    var key = getAiKey();
 
     var promptText = "You are an expert clinical OPD record assistant. Listen to this doctor-patient voice recording and extract: "
       + "1. date (format DD_MM_YYYY, if not spoken use today: " + getTodayStr() + "), "
@@ -1445,7 +1559,7 @@ async function processAudioWithAI(recordedBlob) {
 function handlePrescriptionPhoto(input) {
   if (!input.files || !input.files[0]) return;
   var file = input.files[0];
-  var key = localStorage.getItem('opd_ai_key');
+  var key = getAiKey();
 
   var reader = new FileReader();
   reader.onload = function(e) {
@@ -1490,7 +1604,7 @@ function handlePrescriptionPhoto(input) {
 }
 
 async function processPrescriptionImage(base64Image) {
-  var key = localStorage.getItem('opd_ai_key');
+  var key = getAiKey();
   var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
   if (prov !== 'gemini') {
     alert('Prescription scanning works with Google Gemini. Please select Gemini in Settings.');
@@ -1660,7 +1774,7 @@ function openNgoHomepage() {
 
 function showAlert(msg, type) {
   var el = document.getElementById('alert-banner');
-  el.innerText = msg;
+  el.innerText = scrubSecrets(msg);
   el.className = 'alert alert-' + (type || 'warning');
   el.style.display = 'block';
   setTimeout(function() {

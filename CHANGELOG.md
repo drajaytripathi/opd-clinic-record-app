@@ -1,5 +1,83 @@
 # Changelog — OPD Clinic Record
 
+## v1.010 — 2026-10-30 (versionCode 11)
+
+Security audit of how an API key could leave the phone during normal use, with fixes.
+
+### Audit findings and fixes
+| # | Way a key could leak | Before | Now |
+|---|---|---|---|
+| 1 | **Debuggable APK**: anyone with USB access to an unlocked phone with developer mode could read the app's private data (API key, patient records) with `run-as` and inspect its pages | All shipped APKs (1.000–1.009) were debuggable | **Fixed**: APKs are no longer debuggable; page inspection explicitly off |
+| 2 | **Backups**: key stored in WebView storage, which Android copies to Google Drive backup and phone-to-phone transfer | Key included | **Fixed**: key moved to app-private native storage (`KeyStoreBridge`, `byok.xml`) that backup and transfer rules exclude; old keys migrate automatically |
+| 3 | **Autofill / password managers** could offer to save the key field (or patient fields) | Possible | **Fixed**: app pages excluded from autofill; key field has autocomplete off |
+| 4 | **Web addresses and phone log** (Logcat) | Key in `?key=` URL | **Fixed in 1.009**: key sent in `x-goog-api-key` header; log lines scrubbed |
+| 5 | **Provider error messages** echoing part of a key (for example OpenAI "Incorrect API key provided: sk-...") | Shown in banner | **Fixed**: such text is scrubbed from every banner and log line |
+| 6 | **Plain-http custom endpoints** would send the key unencrypted | Allowed | **Fixed**: key is only sent to `https://` addresses |
+| 7 | **Malicious content** (for example a doctored prescription photo making the AI return code) | Patient text already escaped | **Hardened**: Content-Security-Policy blocks outside scripts, images, frames, plugins and form posts; register numbers forced to numbers |
+| 8 | **Network** | HTTPS with default certificate checks | Unchanged (no certificate-check overrides in the code) |
+| 9 | **Third parties** | Key goes only to Google (Gemini) or the provider the user picks | Unchanged. The developer's Firebase (ad edition only) receives just install timestamps, never keys or patient data |
+| 10 | **Excel exports, Drive uploads, media file names** | No key | Unchanged (checked) |
+
+Remaining limits (outside the app's control): a rooted or malware-infected phone; the keyboard's clipboard
+history after pasting the key; copies of the key saved by versions before 1.010 (old backups, old storage
+files). For full peace of mind: restrict the key to the Generative Language API in Google AI Studio / Cloud
+Console, and replace it with a new key once.
+
+### Added
+- "Protect your key" section in the BYOK Tip card.
+
+### Data-format notes
+- The API key moves from WebView localStorage to `shared_prefs/byok.xml` on first start (automatic).
+- Patient records stay where they were. Note: they are still included in Android backups (decision pending).
+
+### Verified
+- Both APK manifests: not debuggable; backup and transfer rules present.
+- Browser tests of the page under the new security policy: save, register, Excel export, photo loading,
+  key migration, banner scrubbing, https-only check, Google request allowed, outside image blocked.
+- Offline tests: model fallback, quota messages, key only in header, Java log scrubbing.
+- Not yet done: install on the test phone (it disconnected).
+
+### How to test
+1. Install `opd-clinic-record-1.010-test.apk` over 1.009 (data kept; the key moves automatically).
+2. Settings / BYOK shows "AI Active"; tap Verify & Save Key — "verified".
+3. Voice Dictate and Camera Capture work as before.
+4. With USB connected: `adb shell run-as com.vinyasvastha.opdrecord.test ls` must say the package is not debuggable.
+
+## v1.009 — 2026-10-30 (versionCode 10) — phone test build, released as part of v1.010
+
+### Security / privacy
+- **API key no longer in web addresses.** Gemini requests now send the key in the `x-goog-api-key`
+  header instead of `?key=` in the URL, so it cannot show up in error messages, network logs or the
+  phone's system log. (Verified from the app: Google accepts the header.)
+- WebView console messages are scrubbed before they reach the phone's system log (Logcat): anything
+  that looks like a Google key (`AIza...`), an OpenAI key (`sk-...`), a `key=` URL parameter or a
+  `Bearer` token is replaced with `REDACTED`.
+- Removed USB page inspection from the test edition (it was added in v1.007 only for diagnosis).
+- Checked: no trace of the user's Gemini key in the phone log, in git history (all branches) or in the
+  diagnosis notes. The only key-like value in git is the Firebase project key in
+  `android/app/google-services.json` (needed by the ad edition, unrelated to the Gemini key).
+
+### Added
+- **Tip card in Settings / BYOK**: which Gemini model does not work on free keys (3.8 Flash /
+  `gemini-flash-latest`), the model the app uses (3.6 Flash), the cheapest model that works
+  (Flash-Lite / `gemini-flash-lite-latest`), approximate free limits, reset time in IST, paid prices
+  and a link to the user's exact limits in AI Studio.
+- When Google's free quota is used up, the banner now shows the exact limit Google reports for the
+  key's project (for example "limit 20 requests per day for gemini-3.6-flash") and when it resets.
+
+### Verified on the test phone (v1.008, before this change)
+- Prescription photo (made-up test prescription): read by `gemini-3.6-flash` in 9.1 s; name, age/sex
+  and diagnosis filled in correctly.
+
+### Data-format notes
+- None. Records, settings, API key and Excel layout are unchanged.
+
+### How to test
+1. Install `opd-clinic-record-1.009-test.apk` over 1.008 (data and key are kept).
+2. Settings / BYOK: the yellow "Tip: Which Google Gemini model works" card is shown under the key box.
+3. Tap Verify & Save Key — "API Key verified active".
+4. Voice Dictate and Camera Capture still fill the review popup within a few seconds.
+
 ## v1.008 — 2026-10-30 (versionCode 9)
 
 Fixes Voice Dictation (and prescription scanning) staying on "Processing..." for minutes.

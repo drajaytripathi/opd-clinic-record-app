@@ -14,8 +14,16 @@ android {
         applicationId 'com.vinyasvastha.opdrecord'
         minSdk 24
         targetSdk 35
-        versionCode 9
-        versionName '1.008'
+        versionCode 11
+        versionName '1.010'
+    }
+
+    buildTypes {
+        debug {
+            // The APKs handed to users are built from this type. A debuggable app lets anyone with
+            // USB access read its private data (API key, patient records) and inspect its pages.
+            debuggable false
+        }
     }
 
     flavorDimensions 'edition'

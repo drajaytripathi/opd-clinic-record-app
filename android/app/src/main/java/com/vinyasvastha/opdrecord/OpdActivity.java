@@ -140,11 +140,13 @@ public class OpdActivity extends Activity {
     }
 
     private void loadApp() {
-        // Allow Chrome/adb page inspection only in the test edition's debug build.
-        if (BuildConfig.DEBUG && "basic".equals(BuildConfig.FLAVOR)) {
-            WebView.setWebContentsDebuggingEnabled(true);
-        }
+        // Never allow USB inspection of the pages (they hold the API key and patient records).
+        WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
+        // Keep the API key and patient fields away from autofill / password-manager services.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            web.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -152,6 +154,7 @@ public class OpdActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+        settings.setSaveFormData(false);
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .setDomain(APP_HOST)
@@ -161,11 +164,12 @@ public class OpdActivity extends Activity {
         web.addJavascriptInterface(licenceBridge, "opdLicence");
         web.addJavascriptInterface(new StorageBridge(this), "storageBridge");
         web.addJavascriptInterface(new AppVersion(), "appVersion");
+        web.addJavascriptInterface(new KeyStoreBridge(this), "keyStore");
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage cm) {
-                Log.d("OPD_WEB", cm.message() + " (line " + cm.lineNumber() + ")");
+                Log.d("OPD_WEB", redactSecrets(cm.message()) + " (line " + cm.lineNumber() + ")");
                 return true;
             }
 
@@ -369,6 +373,15 @@ public class OpdActivity extends Activity {
             Toast.makeText(this, "Microphone/camera permission is off. Enable it in Settings > Apps > OPD Clinic Record > Permissions.", Toast.LENGTH_LONG).show();
         }
         pendingWebPermission = null;
+    }
+
+    /** Blanks out API keys and tokens so they never reach the phone's system log (Logcat). */
+    static String redactSecrets(String s) {
+        if (s == null) return "";
+        return s.replaceAll("AIza[0-9A-Za-z_\\-]{20,}", "AIza...REDACTED")
+                .replaceAll("([?&]key=)[^&\\s'\"]+", "$1REDACTED")
+                .replaceAll("\\bsk-[A-Za-z0-9*_\\-]{4,}", "sk-...REDACTED")
+                .replaceAll("(?i)(Bearer\\s+)[A-Za-z0-9._\\-]{8,}", "$1REDACTED");
     }
 
     private int dp(int v) {
