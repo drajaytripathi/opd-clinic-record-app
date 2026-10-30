@@ -1078,19 +1078,22 @@ async function saveAndTestApiKey() {
   showAlert('Testing 1-token health check...', 'warning');
 
   try {
-    var ok = await performOneTokenPing(prov, key, base);
-    if (ok) {
+    var result = await performOneTokenPing(prov, key, base);
+    if (result.ok) {
       localStorage.setItem('opd_ai_provider', prov);
       localStorage.setItem('opd_ai_key', key);
       localStorage.setItem('opd_ai_base', base);
       updateAiBadge(true);
       showAlert('API Key verified active! Voice & Prescription scanning ready.', 'success');
     } else {
-      triggerFallbackAlert();
+      console.error('API Key test failed: ' + result.reason);
+      updateAiBadge(false);
+      showAlert('Key check failed: ' + result.reason, 'warning');
     }
   } catch (err) {
     console.error('API Key test failed:', err);
-    triggerFallbackAlert();
+    updateAiBadge(false);
+    showAlert('Key check failed: could not reach the AI service (' + err.message + '). Check internet connection.', 'warning');
   }
 }
 
@@ -1152,18 +1155,33 @@ function reportAiError(err, what) {
   }
 }
 
+/* Turns a failed API response into a short, readable reason for the banner. */
+async function describeFailure(resp) {
+  var msg = '';
+  try {
+    var data = await resp.json();
+    msg = (data && data.error && (data.error.message || data.error.status)) || '';
+  } catch (e) {}
+  if (resp.status === 400 && /API key|API_KEY/i.test(msg)) return 'the key is not valid. Copy it again from Google AI Studio.';
+  if (resp.status === 401 || resp.status === 403) return 'the key was refused (' + (msg || 'HTTP ' + resp.status) + ').';
+  if (resp.status === 429) return 'free quota used up for now. Try again later.';
+  if (resp.status === 404) return 'AI model not found (' + (msg || 'HTTP 404') + ').';
+  return msg || ('HTTP ' + resp.status);
+}
+
+/* Small health check. No output-token cap: current Gemini models "think" first,
+ * and a 1-token cap makes them fail even with a good key. */
 async function performOneTokenPing(prov, key, base) {
+  var resp;
   if (prov === 'gemini') {
     var body = {
-      contents: [{ parts: [{ text: "ping" }] }],
-      generationConfig: { maxOutputTokens: 1 }
+      contents: [{ parts: [{ text: "Reply with the single word OK." }] }]
     };
-    var resp = await fetch(geminiUrl(key), {
+    resp = await fetch(geminiUrl(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    return resp.status === 200;
   } else {
     // OpenAI or compatible
     var targetUrl = (base || 'https://api.openai.com/v1') + '/chat/completions';
@@ -1172,7 +1190,7 @@ async function performOneTokenPing(prov, key, base) {
       messages: [{ role: 'user', content: 'ping' }],
       max_tokens: 1
     };
-    var resp = await fetch(targetUrl, {
+    resp = await fetch(targetUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1180,8 +1198,9 @@ async function performOneTokenPing(prov, key, base) {
       },
       body: JSON.stringify(body)
     });
-    return resp.status === 200;
   }
+  if (resp.ok) return { ok: true };
+  return { ok: false, reason: await describeFailure(resp) };
 }
 
 /* -------------------------------------------------------------

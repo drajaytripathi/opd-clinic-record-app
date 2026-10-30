@@ -1,5 +1,27 @@
 # Changelog — OPD Clinic Record
 
+## v1.005 — 2026-10-30 (versionCode 6)
+
+### Fixed
+- **"Verify & Save Key" failed even with a good key.** The check asked Gemini for at most 1 output
+  token. Current Gemini models (3.x, behind `gemini-flash-latest`) "think" before answering and that
+  thinking counts toward the limit, so the request could fail. The cap is removed; the check now sends a
+  tiny "Reply OK" prompt (still costs almost nothing).
+- **Key check always blamed the key.** It now shows the real reason in the banner: key not valid, key
+  refused, free quota used up, model not found, no internet, or Google's own error text.
+
+### Changed
+- The OpenAI-compatible check uses the same readable error messages.
+
+### Data-format notes
+- None. Stored records, settings and Excel layout are unchanged from v1.004.
+
+### How to test
+1. Install `opd-clinic-record-1.005-test.apk` over 1.004 (data is kept).
+2. Settings: paste a valid Gemini key, tap Verify & Save Key — green "API Key verified active".
+3. Change one letter of the key and tap Verify — banner says the key is not valid.
+4. Turn on airplane mode and tap Verify — banner says the AI service could not be reached.
+
 ## v1.004 — 2026-10-30 (versionCode 5)
 
 Fixes the "nothing works on the phone" report from v1.003.
