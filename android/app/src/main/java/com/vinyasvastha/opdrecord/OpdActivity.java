@@ -10,11 +10,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
+import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -23,6 +26,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.provider.MediaStore;
+
+import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
 import org.json.JSONObject;
@@ -39,6 +44,11 @@ public class OpdActivity extends Activity {
     private static final int REQ_PERMISSIONS = 2001;
     private static final int REQ_FILE_PICKER = 2002;
     private static final int REQ_CAMERA = 2003;
+
+    // The UI is served from a real https origin (not file://) so that IndexedDB,
+    // localStorage, getUserMedia and fetch() all behave like a normal secure web page.
+    private static final String APP_HOST = "appassets.androidplatform.net";
+    private static final String APP_URL = "https://" + APP_HOST + "/assets/opd-app.html";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -133,14 +143,25 @@ public class OpdActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+
+        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .setDomain(APP_HOST)
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
 
         web.addJavascriptInterface(licenceBridge, "opdLicence");
         web.addJavascriptInterface(new StorageBridge(this), "storageBridge");
         web.addJavascriptInterface(new AppVersion(), "appVersion");
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage cm) {
+                Log.d("OPD_WEB", cm.message() + " (line " + cm.lineNumber() + ")");
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileChooserCallback != null) {
@@ -192,8 +213,16 @@ public class OpdActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
+                if (APP_HOST.equals(request.getUrl().getHost())) {
+                    return false;
+                }
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -231,7 +260,7 @@ public class OpdActivity extends Activity {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        web.loadUrl("file:///android_asset/opd-app.html");
+        web.loadUrl(APP_URL);
         setContentView(root);
     }
 

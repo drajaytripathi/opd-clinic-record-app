@@ -643,23 +643,105 @@ function formatMediaFilename(patient, ext) {
   return d + '_' + name + '_' + age + '_' + addr + '_' + dx + '_' + mob + '.' + (ext || 'jpg');
 }
 
-function initDB() {
-  var req = indexedDB.open(DB_NAME, DB_VERSION);
-  req.onupgradeneeded = function(e) {
-    db = e.target.result;
-    if (!db.objectStoreNames.contains(STORE_NAME)) {
-      var store = db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
-      store.createIndex('date', 'date', { unique: false });
+/* Show any unexpected script error on screen instead of failing silently. */
+window.onerror = function(msg, url, line) {
+  try { showAlert('App error (line ' + line + '): ' + msg, 'warning'); } catch (e) {}
+  console.error('OPD_ERROR: ' + msg + ' at line ' + line);
+};
+window.addEventListener('unhandledrejection', function(e) {
+  var r = e.reason;
+  try { showAlert('App error: ' + (r && r.message ? r.message : r), 'warning'); } catch (err) {}
+});
+
+/* -------------------------------------------------------------
+ * Patient store: IndexedDB, with a localStorage fallback so that
+ * Save / Register / Export keep working even if IndexedDB is unavailable.
+ * ------------------------------------------------------------- */
+var LS_KEY = 'opd_patients_fallback';
+var patientStore = {
+  usingFallback: false,
+
+  _lsRead: function() {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; }
+  },
+  _lsWrite: function(list) { localStorage.setItem(LS_KEY, JSON.stringify(list)); },
+  _fail: function(err) {
+    showAlert('Could not read/write patient records: ' + (err && err.message ? err.message : err), 'warning');
+  },
+
+  getAll: function(cb) {
+    if (this.usingFallback) { cb(this._lsRead()); return; }
+    var req = db.transaction([STORE_NAME], 'readonly').objectStore(STORE_NAME).getAll();
+    req.onsuccess = function() { cb(req.result || []); };
+    req.onerror = function() { patientStore._fail(req.error); };
+  },
+  getByDate: function(dateStr, cb) {
+    if (this.usingFallback) {
+      cb(this._lsRead().filter(function(p) { return p.date === dateStr; }));
+      return;
     }
-  };
-  req.onsuccess = function(e) {
-    db = e.target.result;
-    initFormDefaults();
-    loadRegister();
-  };
-  req.onerror = function(e) {
-    console.error('IndexedDB error', e);
-  };
+    var req = db.transaction([STORE_NAME], 'readonly').objectStore(STORE_NAME).index('date').getAll(dateStr);
+    req.onsuccess = function() { cb(req.result || []); };
+    req.onerror = function() { patientStore._fail(req.error); };
+  },
+  add: function(entry, cb) {
+    if (this.usingFallback) {
+      var list = this._lsRead();
+      entry.id = list.reduce(function(m, p) { return Math.max(m, p.id || 0); }, 0) + 1;
+      list.push(entry);
+      this._lsWrite(list);
+      cb();
+      return;
+    }
+    var tx = db.transaction([STORE_NAME], 'readwrite');
+    tx.objectStore(STORE_NAME).add(entry);
+    tx.oncomplete = function() { cb(); };
+    tx.onerror = function() { patientStore._fail(tx.error); };
+  },
+  remove: function(id, cb) {
+    if (this.usingFallback) {
+      this._lsWrite(this._lsRead().filter(function(p) { return p.id !== id; }));
+      cb();
+      return;
+    }
+    var tx = db.transaction([STORE_NAME], 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = function() { cb(); };
+    tx.onerror = function() { patientStore._fail(tx.error); };
+  }
+};
+
+function useFallbackStore(reason) {
+  console.warn('IndexedDB unavailable, using localStorage fallback: ' + reason);
+  patientStore.usingFallback = true;
+  db = null;
+  onStoreReady();
+}
+
+function onStoreReady() {
+  initFormDefaults();
+  loadRegister();
+}
+
+function initDB() {
+  try {
+    var req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = function(e) {
+      db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        var store = db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+        store.createIndex('date', 'date', { unique: false });
+      }
+    };
+    req.onsuccess = function(e) {
+      db = e.target.result;
+      onStoreReady();
+    };
+    req.onerror = function() { useFallbackStore(req.error); };
+    req.onblocked = function() { useFallbackStore('blocked'); };
+  } catch (err) {
+    useFallbackStore(err);
+  }
 }
 
 function initFormDefaults() {
@@ -680,15 +762,9 @@ function initFormDefaults() {
 }
 
 function computeNextSNo(dateStr) {
-  if (!db) return;
-  var tx = db.transaction([STORE_NAME], 'readonly');
-  var store = tx.objectStore(STORE_NAME);
-  var idx = store.index('date');
-  var req = idx.getAll(dateStr);
-  req.onsuccess = function() {
-    var list = req.result || [];
+  patientStore.getByDate(dateStr, function(list) {
     document.getElementById('field-sno').value = list.length + 1;
-  };
+  });
 }
 
 /* -------------------------------------------------------------
@@ -746,11 +822,7 @@ function savePatientEntry(e) {
   // Purge temporary media from RAM in both modes (Zero phone bloat!)
   currentCapturedMedia = null;
 
-  var tx = db.transaction([STORE_NAME], 'readwrite');
-  var store = tx.objectStore(STORE_NAME);
-  store.add(entry);
-
-  tx.oncomplete = function() {
+  patientStore.add(entry, function() {
     showAlert('Patient ' + entry.name + ' successfully saved' + (currentStorageMode === 'archive' ? ' & media archived!' : '!'), 'success');
     // Clear form fields
     document.getElementById('field-name').value = '';
@@ -761,21 +833,14 @@ function savePatientEntry(e) {
     document.getElementById('field-notes').value = '';
     computeNextSNo(dateVal);
     loadRegister();
-  };
+  });
 }
 
 function loadRegister() {
-  if (!db) return;
   var filterDate = document.getElementById('filter-date').value.trim() || getTodayStr();
   document.getElementById('register-date-header').innerText = filterDate.replace(/_/g, '/');
 
-  var tx = db.transaction([STORE_NAME], 'readonly');
-  var store = tx.objectStore(STORE_NAME);
-  var idx = store.index('date');
-  var req = idx.getAll(filterDate);
-
-  req.onsuccess = function() {
-    var list = req.result || [];
+  patientStore.getByDate(filterDate, function(list) {
     document.getElementById('patient-count-badge').innerText = list.length + ' Patient' + (list.length === 1 ? '' : 's');
     var tbody = document.getElementById('opd-table-body');
     if (list.length === 0) {
@@ -796,17 +861,15 @@ function loadRegister() {
         + '</tr>';
     });
     tbody.innerHTML = html;
-  };
+  });
 }
 
 function deletePatient(id) {
   if (!confirm('Delete this record?')) return;
-  var tx = db.transaction([STORE_NAME], 'readwrite');
-  tx.objectStore(STORE_NAME).delete(id);
-  tx.oncomplete = function() {
+  patientStore.remove(id, function() {
     loadRegister();
     computeNextSNo(document.getElementById('field-date').value.trim());
-  };
+  });
 }
 
 function setTodayDate() {
@@ -819,13 +882,8 @@ function setTodayDate() {
  * 4. Excel Generation Engine (SheetJS)
  * ------------------------------------------------------------- */
 function exportDailyExcel() {
-  if (!db) return;
   var today = getTodayStr();
-  var tx = db.transaction([STORE_NAME], 'readonly');
-  var req = tx.objectStore(STORE_NAME).index('date').getAll(today);
-
-  req.onsuccess = function() {
-    var list = req.result || [];
+  patientStore.getByDate(today, function(list) {
     if (list.length === 0) {
       alert('No patient records found for today (' + today + ') to export.');
       return;
@@ -863,19 +921,14 @@ function exportDailyExcel() {
     } else {
       downloadFile(base64, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
-  };
+  });
 }
 
 function exportMonthlyWorkbook() {
-  if (!db) return;
   var selMonth = document.getElementById('monthly-select-month').value;
   var selYear = document.getElementById('monthly-select-year').value;
 
-  var tx = db.transaction([STORE_NAME], 'readonly');
-  var req = tx.objectStore(STORE_NAME).getAll();
-
-  req.onsuccess = function() {
-    var all = req.result || [];
+  patientStore.getAll(function(all) {
     // Filter by Month & Year
     var filtered = all.filter(function(p) {
       var parts = p.date.split('_');
@@ -951,7 +1004,7 @@ function exportMonthlyWorkbook() {
     } else {
       downloadFile(base64, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
-  };
+  });
 }
 
 function downloadFile(base64, filename, mime) {
@@ -1053,14 +1106,59 @@ function triggerFallbackAlert() {
   showAlert('Key is invalid or quota exhausted, pls enter a valid key with quota', 'warning');
 }
 
+/* Gemini model alias that Google keeps pointed at the current Flash model.
+ * (The old 'gemini-1.5-flash' name was retired by Google and now returns 404.) */
+var GEMINI_MODEL = 'gemini-flash-latest';
+
+function geminiUrl(key) {
+  return 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL
+    + ':generateContent?key=' + encodeURIComponent(key);
+}
+
+/* Calls Gemini and returns the parsed JSON reply. Throws an Error with a readable
+ * message; err.keyProblem is true when the key is invalid or out of quota. */
+async function callGeminiJson(key, parts) {
+  var resp = await fetch(geminiUrl(key), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: parts }],
+      generationConfig: { responseMimeType: 'application/json' }
+    })
+  });
+  var data = null;
+  try { data = await resp.json(); } catch (e) {}
+  if (!resp.ok) {
+    var apiMsg = (data && data.error && data.error.message) || ('HTTP ' + resp.status);
+    var err = new Error(apiMsg);
+    err.keyProblem = resp.status === 401 || resp.status === 403 || resp.status === 429
+      || /API key|API_KEY/i.test(apiMsg);
+    throw err;
+  }
+  var text = data && data.candidates && data.candidates[0] && data.candidates[0].content
+    && data.candidates[0].content.parts && data.candidates[0].content.parts[0]
+    && data.candidates[0].content.parts[0].text;
+  if (!text) throw new Error('AI returned no readable answer. Please try again or enter details manually.');
+  var parsed = JSON.parse(text);
+  return Array.isArray(parsed) ? (parsed[0] || {}) : parsed;
+}
+
+function reportAiError(err, what) {
+  console.error(what + ' failed', err);
+  if (err && err.keyProblem) {
+    triggerFallbackAlert();
+  } else {
+    showAlert(what + ' failed: ' + (err && err.message ? err.message : err), 'warning');
+  }
+}
+
 async function performOneTokenPing(prov, key, base) {
   if (prov === 'gemini') {
-    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
     var body = {
       contents: [{ parts: [{ text: "ping" }] }],
       generationConfig: { maxOutputTokens: 1 }
     };
-    var resp = await fetch(url, {
+    var resp = await fetch(geminiUrl(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -1093,12 +1191,22 @@ var mediaRecorder = null;
 var audioChunks = [];
 var isRecording = false;
 
+function resetMicButton() {
+  isRecording = false;
+  document.getElementById('btn-mic').classList.remove('recording');
+  document.getElementById('mic-text').innerText = 'Voice Dictation';
+}
+
 function toggleVoiceDictation() {
   var key = localStorage.getItem('opd_ai_key');
   if (!key) {
     if (confirm('Voice extraction requires an API key. Would you like to enter one in Settings, or continue in manual mode?')) {
       switchTab('settings');
     }
+    return;
+  }
+  if ((localStorage.getItem('opd_ai_provider') || 'gemini') !== 'gemini') {
+    alert('Voice dictation works with Google Gemini. Please select Gemini in Settings.');
     return;
   }
 
@@ -1113,17 +1221,19 @@ async function startRecording() {
   try {
     var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     audioChunks = [];
+    // The WebView records in its own native format (usually WebM/Opus);
+    // it is converted to a real WAV file after recording stops.
     mediaRecorder = new MediaRecorder(stream);
 
     mediaRecorder.ondataavailable = function(e) {
       if (e.data.size > 0) audioChunks.push(e.data);
     };
 
-    mediaRecorder.onstop = async function() {
-      var audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+    mediaRecorder.onstop = function() {
+      var recorded = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
       audioChunks = [];
       stream.getTracks().forEach(function(t){ t.stop(); });
-      processAudioWithAI(audioBlob);
+      processAudioWithAI(recorded);
     };
 
     mediaRecorder.start();
@@ -1132,6 +1242,7 @@ async function startRecording() {
     btn.classList.add('recording');
     document.getElementById('mic-text').innerText = 'Stop & Process';
   } catch (err) {
+    resetMicButton();
     alert('Microphone access denied or unavailable: ' + err.message);
   }
 }
@@ -1146,62 +1257,72 @@ function stopRecording() {
   }
 }
 
-async function processAudioWithAI(audioBlob) {
+/* Decodes any recorded audio and re-encodes it as 16 kHz mono 16-bit WAV (base64). */
+async function recordingToWavBase64(blob) {
+  var arrayBuf = await blob.arrayBuffer();
+  var Ctx = window.AudioContext || window.webkitAudioContext;
+  var ctx = new Ctx();
+  var decoded;
+  try {
+    decoded = await ctx.decodeAudioData(arrayBuf);
+  } finally {
+    if (ctx.close) ctx.close();
+  }
+
+  var rate = 16000;
+  var length = Math.max(1, Math.ceil(decoded.duration * rate));
+  var offline = new OfflineAudioContext(1, length, rate);
+  var src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.connect(offline.destination);
+  src.start(0);
+  var samples = (await offline.startRendering()).getChannelData(0);
+
+  var buf = new ArrayBuffer(44 + samples.length * 2);
+  var view = new DataView(buf);
+  function str(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
+  str(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  str(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  for (var i = 0; i < samples.length; i++) {
+    var v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+  }
+
+  var bytes = new Uint8Array(buf);
+  var binary = '';
+  for (var j = 0; j < bytes.length; j += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function processAudioWithAI(recordedBlob) {
   showAlert('Extracting patient clinical encounter from audio...', 'warning');
   try {
-    var reader = new FileReader();
-    reader.readAsDataURL(audioBlob);
-    reader.onloadend = async function() {
-      var base64Audio = reader.result.split(',')[1];
-      currentCapturedMedia = { type: 'audio', ext: 'wav', base64: base64Audio };
-      var key = localStorage.getItem('opd_ai_key');
-      var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
+    var base64Audio = await recordingToWavBase64(recordedBlob);
+    currentCapturedMedia = { type: 'audio', ext: 'wav', base64: base64Audio };
+    var key = localStorage.getItem('opd_ai_key');
 
-      if (prov === 'gemini') {
-        var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
-        var promptText = "You are an expert clinical OPD record assistant. Listen to this doctor-patient voice recording and extract: "
-          + "1. date (format DD_MM_YYYY, if not spoken use today: " + getTodayStr() + "), "
-          + "2. name (patient full name), "
-          + "3. age_sex (e.g. 45/M or 28Y F), "
-          + "4. diagnosis (look for provisional diagnosis), "
-          + "5. mobile_number (10 digits if present), "
-          + "6. address (village, town, or city). "
-          + "Respond strictly in JSON format with keys: date, name, age_sex, diagnosis, mobile_number, address.";
+    var promptText = "You are an expert clinical OPD record assistant. Listen to this doctor-patient voice recording and extract: "
+      + "1. date (format DD_MM_YYYY, if not spoken use today: " + getTodayStr() + "), "
+      + "2. name (patient full name), "
+      + "3. age_sex (e.g. 45/M or 28Y F), "
+      + "4. diagnosis (look for provisional diagnosis), "
+      + "5. mobile_number (10 digits if present), "
+      + "6. address (village, town, or city). "
+      + "Respond strictly in JSON format with keys: date, name, age_sex, diagnosis, mobile_number, address.";
 
-        var body = {
-          contents: [{
-            parts: [
-              { text: promptText },
-              { inlineData: { mimeType: 'audio/wav', data: base64Audio } }
-            ]
-          }],
-          generationConfig: { responseMimeType: "application/json" }
-        };
-
-        var resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-
-        if (resp.status === 401 || resp.status === 429) {
-          triggerFallbackAlert();
-          return;
-        }
-
-        var data = await resp.json();
-        var jsonText = data.candidates[0].content.parts[0].text;
-        var parsed = JSON.parse(jsonText);
-        showAiReviewModal(parsed);
-      } else {
-        alert('Voice dictation is natively supported on Gemini Free Tier. Please select Gemini in Settings.');
-      }
-      document.getElementById('mic-text').innerText = 'Voice Dictation';
-    };
+    var parsed = await callGeminiJson(key, [
+      { text: promptText },
+      { inlineData: { mimeType: 'audio/wav', data: base64Audio } }
+    ]);
+    showAiReviewModal(parsed);
   } catch (err) {
-    console.error('Audio processing failed', err);
-    triggerFallbackAlert();
-    document.getElementById('mic-text').innerText = 'Voice Dictation';
+    reportAiError(err, 'Voice extraction');
+  } finally {
+    resetMicButton();
   }
 }
 
@@ -1258,52 +1379,30 @@ function handlePrescriptionPhoto(input) {
 async function processPrescriptionImage(base64Image) {
   var key = localStorage.getItem('opd_ai_key');
   var prov = localStorage.getItem('opd_ai_provider') || 'gemini';
+  if (prov !== 'gemini') {
+    alert('Prescription scanning works with Google Gemini. Please select Gemini in Settings.');
+    return;
+  }
 
   try {
-    if (prov === 'gemini') {
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(key);
-      var promptText = "Extract OPD patient clinic record from this Indian doctor prescription pad. "
-        + "Look specifically for the provisional diagnosis denoted by the delta symbol (\u0394, \u0394:, or \u25B3) or 'Dx', 'Imp', 'Impression'. "
-        + "Extract fields: "
-        + "1. date (format DD_MM_YYYY, if missing use: " + getTodayStr() + "), "
-        + "2. name (patient name), "
-        + "3. age_sex (age & gender), "
-        + "4. diagnosis (extracted from \u0394 diagnosis line), "
-        + "5. mobile_number, "
-        + "6. address. "
-        + "Format strictly as JSON with keys: date, name, age_sex, diagnosis, mobile_number, address.";
+    var promptText = "Extract OPD patient clinic record from this Indian doctor prescription pad. "
+      + "Look specifically for the provisional diagnosis denoted by the delta symbol (Δ, Δ:, or △) or 'Dx', 'Imp', 'Impression'. "
+      + "Extract fields: "
+      + "1. date (format DD_MM_YYYY, if missing use: " + getTodayStr() + "), "
+      + "2. name (patient name), "
+      + "3. age_sex (age & gender), "
+      + "4. diagnosis (extracted from Δ diagnosis line), "
+      + "5. mobile_number, "
+      + "6. address. "
+      + "Format strictly as JSON with keys: date, name, age_sex, diagnosis, mobile_number, address.";
 
-      var body = {
-        contents: [{
-          parts: [
-            { text: promptText },
-            { inlineData: { mimeType: 'image/jpeg', data: base64Image } }
-          ]
-        }],
-        generationConfig: { responseMimeType: "application/json" }
-      };
-
-      var resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-
-      if (resp.status === 401 || resp.status === 429) {
-        triggerFallbackAlert();
-        return;
-      }
-
-      var data = await resp.json();
-      var jsonText = data.candidates[0].content.parts[0].text;
-      var parsed = JSON.parse(jsonText);
-      showAiReviewModal(parsed);
-    } else {
-      alert('Prescription vision extraction works best with Gemini Free Tier.');
-    }
+    var parsed = await callGeminiJson(key, [
+      { text: promptText },
+      { inlineData: { mimeType: 'image/jpeg', data: base64Image } }
+    ]);
+    showAiReviewModal(parsed);
   } catch (err) {
-    console.error('Vision extraction error', err);
-    triggerFallbackAlert();
+    reportAiError(err, 'Prescription scan');
   }
 }
 
@@ -1355,13 +1454,7 @@ function confirmAiExtraction() {
   var pAddr = document.getElementById('ai-field-address').value.trim();
 
   // Compute next S.No
-  var tx = db.transaction([STORE_NAME], 'readonly');
-  var store = tx.objectStore(STORE_NAME);
-  var idx = store.index('date');
-  var req = idx.getAll(pDate);
-
-  req.onsuccess = function() {
-    var list = req.result || [];
+  patientStore.getByDate(pDate, function(list) {
     var nextSno = list.length + 1;
 
     var entry = {
@@ -1389,15 +1482,13 @@ function confirmAiExtraction() {
     // Purge from RAM
     currentCapturedMedia = null;
 
-    var writeTx = db.transaction([STORE_NAME], 'readwrite');
-    writeTx.objectStore(STORE_NAME).add(entry);
-    writeTx.oncomplete = function() {
+    patientStore.add(entry, function() {
       showAlert('Patient ' + entry.name + ' saved to register' + (currentStorageMode === 'archive' ? ' & media archived!' : '!'), 'success');
       document.getElementById('ai-review-modal').classList.remove('active');
       computeNextSNo(pDate);
       loadRegister();
-    };
-  };
+    });
+  });
 }
 
 function populateManualFormAndClose() {

@@ -1,9 +1,12 @@
 package com.vinyasvastha.opdrecord;
 
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -53,34 +56,11 @@ public final class StorageBridge {
             }
 
             // 2. Save in public Documents directory for external file managers & PC access
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/OPD_Records/" + subfolder);
-
-                Uri uri = activity.getContentResolver().insert(MediaStore.Files.getContentUri("external"), values);
-                if (uri != null) {
-                    try (OutputStream os = activity.getContentResolver().openOutputStream(uri, "rwt")) {
-                        if (os != null) {
-                            os.write(bytes);
-                            os.flush();
-                        }
-                    }
-                }
-            } else {
-                File docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
-                File targetDir = new File(docsDir, "OPD_Records/" + subfolder);
-                if (!targetDir.exists()) targetDir.mkdirs();
-                File targetFile = new File(targetDir, filename);
-                try (FileOutputStream fos = new FileOutputStream(targetFile)) {
-                    fos.write(bytes);
-                    fos.flush();
-                }
-            }
+            String savedAt = writePublicFile(Environment.DIRECTORY_DOCUMENTS + "/OPD_Records/" + subfolder, null,
+                    filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
 
             activity.runOnUiThread(() ->
-                Toast.makeText(activity, "Saved: Documents/OPD_Records/" + subfolder + "/" + filename, Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, "Saved: " + savedAt + "/" + filename, Toast.LENGTH_SHORT).show()
             );
             return true;
         } catch (Exception e) {
@@ -108,33 +88,13 @@ public final class StorageBridge {
                 fos.flush();
             }
 
-            // 2. Save in public storage
-            String mime = filename.endsWith(".wav") ? "audio/wav" : "image/jpeg";
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/OPD_Records/" + subfolder);
-
-                Uri uri = activity.getContentResolver().insert(MediaStore.Files.getContentUri("external"), values);
-                if (uri != null) {
-                    try (OutputStream os = activity.getContentResolver().openOutputStream(uri, "rwt")) {
-                        if (os != null) {
-                            os.write(bytes);
-                            os.flush();
-                        }
-                    }
-                }
-            } else {
-                File docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
-                File targetDir = new File(docsDir, "OPD_Records/" + subfolder);
-                if (!targetDir.exists()) targetDir.mkdirs();
-                File targetFile = new File(targetDir, filename);
-                try (FileOutputStream fos = new FileOutputStream(targetFile)) {
-                    fos.write(bytes);
-                    fos.flush();
-                }
-            }
+            // 2. Save in public storage. Documents/ is tried first; if this Android version
+            //    refuses media files there, fall back to Pictures/ (photos) or Music/ (audio).
+            boolean isAudio = filename.endsWith(".wav");
+            String mime = isAudio ? "audio/wav" : "image/jpeg";
+            String fallbackRoot = isAudio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_PICTURES;
+            writePublicFile(Environment.DIRECTORY_DOCUMENTS + "/OPD_Records/" + subfolder,
+                    fallbackRoot + "/OPD_Records/" + subfolder, filename, mime, bytes);
 
             activity.runOnUiThread(() ->
                 Toast.makeText(activity, "Archived: " + filename, Toast.LENGTH_SHORT).show()
@@ -147,6 +107,61 @@ public final class StorageBridge {
             );
         }
         return false;
+    }
+
+    /**
+     * Writes bytes to shared storage at relativeDir/filename, overwriting a previous copy this
+     * app saved there (so re-exporting today's sheet updates it instead of creating "name (1).xlsx").
+     * If the primary folder is rejected by MediaStore, fallbackDir is used. Returns the folder used.
+     */
+    private String writePublicFile(String relativeDir, String fallbackDir, String filename, String mime, byte[] bytes) throws Exception {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            File targetDir = new File(Environment.getExternalStorageDirectory(), relativeDir);
+            if (!targetDir.exists()) targetDir.mkdirs();
+            try (FileOutputStream fos = new FileOutputStream(new File(targetDir, filename))) {
+                fos.write(bytes);
+                fos.flush();
+            }
+            return relativeDir;
+        }
+        try {
+            writeViaMediaStore(relativeDir, filename, mime, bytes);
+            return relativeDir;
+        } catch (IllegalArgumentException e) {
+            if (fallbackDir == null) throw e;
+            writeViaMediaStore(fallbackDir, filename, mime, bytes);
+            return fallbackDir;
+        }
+    }
+
+    private void writeViaMediaStore(String relativeDir, String filename, String mime, byte[] bytes) throws Exception {
+        ContentResolver resolver = activity.getContentResolver();
+        Uri collection = MediaStore.Files.getContentUri("external");
+        Uri target = null;
+
+        try (Cursor c = resolver.query(collection,
+                new String[]{MediaStore.MediaColumns._ID},
+                MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                new String[]{relativeDir + "/", filename}, null)) {
+            if (c != null && c.moveToFirst()) {
+                target = ContentUris.withAppendedId(collection, c.getLong(0));
+            }
+        }
+
+        if (target == null) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir);
+            target = resolver.insert(collection, values);
+        }
+        if (target == null) throw new IllegalStateException("Could not create " + relativeDir + "/" + filename);
+
+        try (OutputStream os = resolver.openOutputStream(target, "wt")) {
+            if (os == null) throw new IllegalStateException("Could not open " + filename);
+            os.write(bytes);
+            os.flush();
+        }
     }
 
     @JavascriptInterface
@@ -234,7 +249,9 @@ public final class StorageBridge {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
         } catch (Exception e) {
-            Toast.makeText(activity, "Could not open browser: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            activity.runOnUiThread(() ->
+                Toast.makeText(activity, "Could not open browser: " + e.getMessage(), Toast.LENGTH_SHORT).show()
+            );
         }
     }
 }

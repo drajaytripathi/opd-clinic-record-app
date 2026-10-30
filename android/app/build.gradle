@@ -14,8 +14,8 @@ android {
         applicationId 'com.vinyasvastha.opdrecord'
         minSdk 24
         targetSdk 35
-        versionCode 4
-        versionName '1.003'
+        versionCode 5
+        versionName '1.004'
     }
 
     flavorDimensions 'edition'
@@ -45,6 +45,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
 
     // Monetised edition: Google Play Billing Library
     adImplementation 'com.android.billingclient:billing:8.0.0'
