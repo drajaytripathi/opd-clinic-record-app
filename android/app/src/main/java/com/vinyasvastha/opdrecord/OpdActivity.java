@@ -10,11 +10,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
+import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -23,6 +26,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.provider.MediaStore;
+
+import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
 import org.json.JSONObject;
@@ -39,6 +44,14 @@ public class OpdActivity extends Activity {
     private static final int REQ_PERMISSIONS = 2001;
     private static final int REQ_FILE_PICKER = 2002;
     private static final int REQ_CAMERA = 2003;
+    private static final int REQ_WEB_PERMISSION = 2004;
+
+    private PermissionRequest pendingWebPermission;
+
+    // The UI is served from a real https origin (not file://) so that IndexedDB,
+    // localStorage, getUserMedia and fetch() all behave like a normal secure web page.
+    private static final String APP_HOST = "appassets.androidplatform.net";
+    private static final String APP_URL = "https://" + APP_HOST + "/assets/opd-app.html";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -127,20 +140,39 @@ public class OpdActivity extends Activity {
     }
 
     private void loadApp() {
+        // Never allow USB inspection of the pages (they hold the API key and patient records).
+        WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
+        // Keep the API key and patient fields away from autofill / password-manager services.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            web.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+        settings.setSaveFormData(false);
+
+        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .setDomain(APP_HOST)
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
 
         web.addJavascriptInterface(licenceBridge, "opdLicence");
         web.addJavascriptInterface(new StorageBridge(this), "storageBridge");
         web.addJavascriptInterface(new AppVersion(), "appVersion");
+        web.addJavascriptInterface(new KeyStoreBridge(this), "keyStore");
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage cm) {
+                Log.d("OPD_WEB", redactSecrets(cm.message()) + " (line " + cm.lineNumber() + ")");
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileChooserCallback != null) {
@@ -186,14 +218,22 @@ public class OpdActivity extends Activity {
 
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> handleWebPermissionRequest(request));
             }
         });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
+                if (APP_HOST.equals(request.getUrl().getHost())) {
+                    return false;
+                }
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -231,7 +271,7 @@ public class OpdActivity extends Activity {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        web.loadUrl("file:///android_asset/opd-app.html");
+        web.loadUrl(APP_URL);
         setContentView(root);
     }
 
@@ -291,6 +331,57 @@ public class OpdActivity extends Activity {
             }
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    /**
+     * The page asked for the mic/camera. Grant it if Android already allows it; otherwise ask the
+     * user now and grant (or deny) once they answer, instead of letting getUserMedia fail.
+     */
+    private void handleWebPermissionRequest(PermissionRequest request) {
+        java.util.List<String> needed = new java.util.ArrayList<>();
+        for (String res : request.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) needed.add(Manifest.permission.RECORD_AUDIO);
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) needed.add(Manifest.permission.CAMERA);
+        }
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            for (String p : needed) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+            }
+        }
+        if (missing.isEmpty()) {
+            request.grant(request.getResources());
+            return;
+        }
+        if (pendingWebPermission != null) pendingWebPermission.deny();
+        pendingWebPermission = request;
+        requestPermissions(missing.toArray(new String[0]), REQ_WEB_PERMISSION);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_WEB_PERMISSION || pendingWebPermission == null) return;
+        boolean allGranted = grantResults.length > 0;
+        for (int r : grantResults) {
+            if (r != PackageManager.PERMISSION_GRANTED) allGranted = false;
+        }
+        if (allGranted) {
+            pendingWebPermission.grant(pendingWebPermission.getResources());
+        } else {
+            pendingWebPermission.deny();
+            Toast.makeText(this, "Microphone/camera permission is off. Enable it in Settings > Apps > OPD Clinic Record > Permissions.", Toast.LENGTH_LONG).show();
+        }
+        pendingWebPermission = null;
+    }
+
+    /** Blanks out API keys and tokens so they never reach the phone's system log (Logcat). */
+    static String redactSecrets(String s) {
+        if (s == null) return "";
+        return s.replaceAll("AIza[0-9A-Za-z_\\-]{20,}", "AIza...REDACTED")
+                .replaceAll("([?&]key=)[^&\\s'\"]+", "$1REDACTED")
+                .replaceAll("\\bsk-[A-Za-z0-9*_\\-]{4,}", "sk-...REDACTED")
+                .replaceAll("(?i)(Bearer\\s+)[A-Za-z0-9._\\-]{8,}", "$1REDACTED");
     }
 
     private int dp(int v) {

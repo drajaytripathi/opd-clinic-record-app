@@ -14,8 +14,16 @@ android {
         applicationId 'com.vinyasvastha.opdrecord'
         minSdk 24
         targetSdk 35
-        versionCode 4
-        versionName '1.003'
+        versionCode 12
+        versionName '1.011'
+    }
+
+    buildTypes {
+        debug {
+            // The APKs handed to users are built from this type. A debuggable app lets anyone with
+            // USB access read its private data (API key, patient records) and inspect its pages.
+            debuggable false
+        }
     }
 
     flavorDimensions 'edition'
@@ -45,6 +53,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
 
     // Monetised edition: Google Play Billing Library
     adImplementation 'com.android.billingclient:billing:8.0.0'

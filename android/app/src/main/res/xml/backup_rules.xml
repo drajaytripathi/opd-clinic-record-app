@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6-11 backups: everything except the AI API key (see KeyStoreBridge). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="byok.xml" />
+</full-backup-content>
