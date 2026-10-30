@@ -1,5 +1,28 @@
 # Changelog — OPD Clinic Record
 
+## v1.011 — 2026-10-30 (versionCode 12)
+
+### Fixed
+- **"Upload to Google Drive" opened the general Share screen instead of Drive** (all earlier versions).
+  Android 11+ hides other apps unless they are declared; Google Drive is now declared under `<queries>`
+  in the manifest, so the button opens Drive's "Save to Drive" screen directly (account and folder are
+  chosen there). If Drive is not installed, a message says so.
+
+### Changed
+- Excel & Drive tab: one "What to send" choice (daily sheets / monthly workbooks / prescription photos &
+  audio / everything) with two clear buttons:
+  - **Upload directly to Google Drive**
+  - **Share file locally** (WhatsApp, Bluetooth, Quick Share, email… via the phone's Share screen)
+
+### Data-format notes
+- None. Android backup unchanged from v1.010: patient records are backed up, the API key is not.
+
+### How to test
+1. Install `opd-clinic-record-1.011-test.apk` over 1.010 (data and key kept).
+2. Excel & Drive → Export Today's Daily Sheet.
+3. Choose "Daily sheets" → Upload directly to Google Drive: Drive's "Save to Drive" screen opens.
+4. Share file locally: the phone's Share screen opens with the same file.
+
 ## v1.010 — 2026-10-30 (versionCode 11)
 
 Security audit of how an API key could leave the phone during normal use, with fixes.

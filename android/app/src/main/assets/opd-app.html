@@ -420,23 +420,28 @@ table.opd-table tr:nth-child(even) { background: #F8F9FA; }
 
     <div class="card">
       <div class="card-header">
-        <h2>Google Drive Upload (Non-Destructive)</h2>
+        <h2>Google Drive Upload &amp; Share</h2>
       </div>
       <p style="font-size:0.83rem; line-height:1.45; color:var(--text-muted); margin-bottom:12px;">
-        <b>Upload-Only Policy:</b> As new OPD data emerges, Excel sheets and archives are uploaded directly into Google Drive. Deletions are never performed by the app on Drive (you can delete manually from Drive if desired).
+        Export first (above), then choose what to send and how. <b>Upload to Google Drive</b> opens Drive's
+        &ldquo;Save to Drive&rdquo; screen &ndash; you pick the account and folder. <b>Share file locally</b> opens the
+        phone's Share screen (WhatsApp, Bluetooth, Quick Share, email&hellip;). The app never deletes anything on Drive.
       </p>
+      <div class="form-group">
+        <label>What to send</label>
+        <select id="send-type" class="form-control">
+          <option value="daily">Daily sheets (Working/*.xlsx)</option>
+          <option value="monthly">Monthly workbooks (Monthly_Data/*.xlsx)</option>
+          <option value="media">Prescription photos &amp; audio</option>
+          <option value="all">Everything (all records &amp; media)</option>
+        </select>
+      </div>
       <div style="display:flex; flex-direction:column; gap:8px;">
-        <button class="btn btn-primary" onclick="uploadToDrive('daily')">
-          &#128228; Upload Daily Sheets (Working/*.xlsx)
+        <button class="btn btn-primary" onclick="uploadToDrive(document.getElementById('send-type').value)">
+          &#9729; Upload directly to Google Drive
         </button>
-        <button class="btn btn-navy" onclick="uploadToDrive('monthly')">
-          &#128228; Upload Monthly Workbooks (Monthly_Data/*.xlsx)
-        </button>
-        <button class="btn btn-outline" style="border-color:#00897B; color:#00695C;" onclick="uploadToDrive('media')">
-          &#128247; Upload Prescription Photos &amp; Audio (Working/Prescriptions &amp; Audio)
-        </button>
-        <button class="btn btn-outline" onclick="uploadToDrive('all')">
-          &#9729; Complete Cloud Backup (All Records &amp; Media)
+        <button class="btn btn-outline" onclick="shareFilesLocally(document.getElementById('send-type').value)">
+          &#8599; Share file locally (WhatsApp, Bluetooth&hellip;)
         </button>
       </div>
     </div>
@@ -1064,11 +1069,20 @@ function downloadFile(base64, filename, mime) {
  * ------------------------------------------------------------- */
 function uploadToDrive(type) {
   if (window.storageBridge && window.storageBridge.uploadToGoogleDrive) {
-    showAlert('Opening Google Drive: select destination folder to upload...', 'success');
+    showAlert('Opening Google Drive: choose the account and folder, then tap Save.', 'success');
     window.storageBridge.uploadToGoogleDrive(type || 'all');
   } else {
     showAlert('Google Drive Upload: Direct app bridge active on Android. Opening Drive in web...', 'warning');
     window.open('https://drive.google.com', '_blank');
+  }
+}
+
+/* Opens the phone's Share screen (WhatsApp, Bluetooth, Quick Share, email...) with the files. */
+function shareFilesLocally(type) {
+  if (window.storageBridge && window.storageBridge.shareFiles) {
+    window.storageBridge.shareFiles(type || 'all');
+  } else {
+    showAlert('Sharing files works inside the Android app.', 'warning');
   }
 }
 

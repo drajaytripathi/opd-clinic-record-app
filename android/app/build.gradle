@@ -14,8 +14,8 @@ android {
         applicationId 'com.vinyasvastha.opdrecord'
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName '1.010'
+        versionCode 12
+        versionName '1.011'
     }
 
     buildTypes {

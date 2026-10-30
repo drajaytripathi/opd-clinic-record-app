@@ -3,9 +3,9 @@ package com.vinyasvastha.opdrecord;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -32,6 +32,9 @@ import java.util.List;
  * It also powers non-destructive upload of newly generated records directly to Google Drive.
  */
 public final class StorageBridge {
+
+    /** Google Drive app (also declared under &lt;queries&gt; in the manifest so Android 11+ lets us open it). */
+    private static final String DRIVE_PACKAGE = "com.google.android.apps.docs";
 
     private final Activity activity;
 
@@ -164,82 +167,100 @@ public final class StorageBridge {
         }
     }
 
+    /** Opens Google Drive's "Save to Drive" screen with the chosen files (account and folder picked there). */
     @JavascriptInterface
     public void uploadToGoogleDrive(String type) {
         try {
-            ArrayList<Uri> uris = new ArrayList<>();
-            File baseDir = activity.getExternalFilesDir(null);
-            if (baseDir == null) baseDir = activity.getFilesDir();
-
-            List<File> targetDirs = new ArrayList<>();
-            if ("working".equalsIgnoreCase(type) || "daily".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
-                targetDirs.add(new File(baseDir, "OPD_Records/Working"));
-            }
-            if ("monthly".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
-                targetDirs.add(new File(baseDir, "OPD_Records/Monthly_Data"));
-            }
-            if ("media".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
-                targetDirs.add(new File(baseDir, "OPD_Records/Working/Prescriptions"));
-                targetDirs.add(new File(baseDir, "OPD_Records/Working/Audio"));
-            }
-
-            for (File dir : targetDirs) {
-                if (dir.exists() && dir.isDirectory()) {
-                    File[] files = dir.listFiles((d, name) ->
-                        name.endsWith(".xlsx") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".wav")
-                    );
-                    if (files != null) {
-                        for (File f : files) {
-                            try {
-                                Uri uri = androidx.core.content.FileProvider.getUriForFile(
-                                        activity,
-                                        activity.getPackageName() + ".fileprovider",
-                                        f
-                                );
-                                uris.add(uri);
-                            } catch (Exception ignored) {}
-                        }
-                    }
-                }
-            }
-
-            if (uris.isEmpty()) {
-                activity.runOnUiThread(() ->
-                    Toast.makeText(activity, "No exported clinic files found yet to upload.", Toast.LENGTH_LONG).show()
-                );
-                return;
-            }
-
-            Intent sendIntent = new Intent();
-            if (uris.size() == 1) {
-                sendIntent.setAction(Intent.ACTION_SEND);
-                sendIntent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-            } else {
-                sendIntent.setAction(Intent.ACTION_SEND_MULTIPLE);
-                sendIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-            }
-            sendIntent.setType("*/*");
-            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-            // Attempt direct launch of Google Drive Save activity
+            Intent sendIntent = buildSendIntent(type);
+            if (sendIntent == null) return;
             Intent driveIntent = new Intent(sendIntent);
-            driveIntent.setPackage("com.google.android.apps.docs");
-
-            PackageManager pm = activity.getPackageManager();
-            if (driveIntent.resolveActivity(pm) != null) {
+            driveIntent.setPackage(DRIVE_PACKAGE);
+            try {
                 activity.startActivity(driveIntent);
+            } catch (ActivityNotFoundException e) {
                 activity.runOnUiThread(() ->
-                    Toast.makeText(activity, "Opening Google Drive: select folder (" + uris.size() + " files)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "Google Drive app not found. Install Google Drive, or use \"Share file locally\".", Toast.LENGTH_LONG).show()
                 );
-            } else {
-                Intent chooser = Intent.createChooser(sendIntent, "Upload " + uris.size() + " OPD Record(s) to Google Drive");
-                activity.startActivity(chooser);
             }
         } catch (Exception e) {
             activity.runOnUiThread(() ->
                 Toast.makeText(activity, "Could not open Google Drive upload: " + e.getMessage(), Toast.LENGTH_LONG).show()
             );
         }
+    }
+
+    /** Opens the phone's Share screen (WhatsApp, Bluetooth, Quick Share, email...) with the chosen files. */
+    @JavascriptInterface
+    public void shareFiles(String type) {
+        try {
+            Intent sendIntent = buildSendIntent(type);
+            if (sendIntent == null) return;
+            Intent chooser = Intent.createChooser(sendIntent, "Share OPD record files");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(chooser);
+        } catch (Exception e) {
+            activity.runOnUiThread(() ->
+                Toast.makeText(activity, "Could not open Share: " + e.getMessage(), Toast.LENGTH_LONG).show()
+            );
+        }
+    }
+
+    /** SEND / SEND_MULTIPLE intent with the files of one type, or null (with a message) if there are none. */
+    private Intent buildSendIntent(String type) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        File baseDir = activity.getExternalFilesDir(null);
+        if (baseDir == null) baseDir = activity.getFilesDir();
+
+        List<File> targetDirs = new ArrayList<>();
+        if ("working".equalsIgnoreCase(type) || "daily".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
+            targetDirs.add(new File(baseDir, "OPD_Records/Working"));
+        }
+        if ("monthly".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
+            targetDirs.add(new File(baseDir, "OPD_Records/Monthly_Data"));
+        }
+        if ("media".equalsIgnoreCase(type) || "all".equalsIgnoreCase(type)) {
+            targetDirs.add(new File(baseDir, "OPD_Records/Working/Prescriptions"));
+            targetDirs.add(new File(baseDir, "OPD_Records/Working/Audio"));
+        }
+
+        for (File dir : targetDirs) {
+            if (dir.exists() && dir.isDirectory()) {
+                File[] files = dir.listFiles((d, name) ->
+                    name.endsWith(".xlsx") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".wav")
+                );
+                if (files != null) {
+                    for (File f : files) {
+                        try {
+                            Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                                    activity,
+                                    activity.getPackageName() + ".fileprovider",
+                                    f
+                            );
+                            uris.add(uri);
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }
+
+        if (uris.isEmpty()) {
+            activity.runOnUiThread(() ->
+                Toast.makeText(activity, "No exported files yet. Tap Export first.", Toast.LENGTH_LONG).show()
+            );
+            return null;
+        }
+
+        Intent sendIntent = new Intent();
+        if (uris.size() == 1) {
+            sendIntent.setAction(Intent.ACTION_SEND);
+            sendIntent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        } else {
+            sendIntent.setAction(Intent.ACTION_SEND_MULTIPLE);
+            sendIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        }
+        sendIntent.setType("*/*");
+        sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return sendIntent;
     }
 
     @JavascriptInterface
